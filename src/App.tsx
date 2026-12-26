@@ -8,6 +8,7 @@ import {
   Heart,
   Home,
   Library,
+  Link2,
   Loader2,
   Pause,
   Play,
@@ -16,10 +17,12 @@ import {
   Search,
   SkipForward,
   Sparkles,
+  Trash2,
   X
 } from 'lucide-react'
 import { CLOUD_API_BASE, formatTime } from './services/api'
 import { useMobileStore } from './store/useMobileStore'
+import { I18N } from './i18n'
 import type { DiscoverSource, MobileTab, TrackItem } from './types'
 import { NowPlayingSheet } from './components/NowPlayingSheet'
 
@@ -31,15 +34,15 @@ const SOURCES: Array<{ id: DiscoverSource; label: string }> = [
   { id: 'youtube', label: 'YouTube' }
 ]
 
-const MOODS = [
-  { id: 'personal', label: 'Для тебя' },
-  { id: 'phonk', label: 'Phonk' },
-  { id: 'slowed', label: 'Slowed' },
-  { id: 'lofi', label: 'Lo-Fi' },
-  { id: 'hiphop', label: 'Hip-Hop' },
-  { id: 'nightcore', label: 'Nightcore' },
-  { id: 'chill', label: 'Chill' }
-]
+const MOOD_IDS = ['personal', 'phonk', 'slowed', 'lofi', 'hiphop', 'nightcore', 'chill'] as const
+const MOOD_LABELS: Record<string, string> = {
+  phonk: 'Phonk',
+  slowed: 'Slowed',
+  lofi: 'Lo-Fi',
+  hiphop: 'Hip-Hop',
+  nightcore: 'Nightcore',
+  chill: 'Chill'
+}
 
 function TrackRow({
   track,
@@ -116,7 +119,7 @@ function TrackRow({
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
           isFav ? 'text-rose-400' : 'text-zinc-500'
         }`}
-        aria-label="Избранное"
+        aria-label="Favorite"
       >
         <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
       </button>
@@ -125,6 +128,10 @@ function TrackRow({
 }
 
 export function App(): React.JSX.Element {
+  const lang = useMobileStore((s) => s.lang)
+  const setLang = useMobileStore((s) => s.setLang)
+  const t = I18N[lang]
+
   const tab = useMobileStore((s) => s.tab)
   const cloudOnline = useMobileStore((s) => s.cloudOnline)
   const cloudLatencyMs = useMobileStore((s) => s.cloudLatencyMs)
@@ -145,6 +152,8 @@ export function App(): React.JSX.Element {
   const searching = useMobileStore((s) => s.searching)
   const favorites = useMobileStore((s) => s.favorites)
   const history = useMobileStore((s) => s.history)
+  const importedPlaylists = useMobileStore((s) => s.importedPlaylists)
+  const importingUrl = useMobileStore((s) => s.importingUrl)
   const currentTrack = useMobileStore((s) => s.currentTrack)
   const isPlaying = useMobileStore((s) => s.isPlaying)
   const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
@@ -162,12 +171,15 @@ export function App(): React.JSX.Element {
   const setSearchQuery = useMobileStore((s) => s.setSearchQuery)
   const setSearchSource = useMobileStore((s) => s.setSearchSource)
   const runSearch = useMobileStore((s) => s.runSearch)
+  const importFromUrl = useMobileStore((s) => s.importFromUrl)
+  const deleteImportedPlaylist = useMobileStore((s) => s.deleteImportedPlaylist)
   const playTrack = useMobileStore((s) => s.playTrack)
   const togglePlay = useMobileStore((s) => s.togglePlay)
   const nextTrack = useMobileStore((s) => s.nextTrack)
   const clearError = useMobileStore((s) => s.clearError)
 
-  const [libMode, setLibMode] = useState<'fav' | 'hist'>('fav')
+  const [libMode, setLibMode] = useState<'fav' | 'hist' | 'import'>('fav')
+  const [importInput, setImportInput] = useState('')
   const [roomInput, setRoomInput] = useState('')
   const [roomEmbedUrl, setRoomEmbedUrl] = useState<string | null>(null)
 
@@ -179,8 +191,8 @@ export function App(): React.JSX.Element {
     if (tab !== 'search') return
     const q = searchQuery.trim()
     if (q.length < 2) return
-    const t = setTimeout(() => void runSearch(q, searchSource), 350)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => void runSearch(q, searchSource), 350)
+    return () => clearTimeout(timer)
   }, [searchQuery, searchSource, tab, runSearch])
 
   const openRoomFromInput = (): void => {
@@ -196,11 +208,16 @@ export function App(): React.JSX.Element {
     }
   }
 
+  const handleImportSubmit = async (): Promise<void> => {
+    const ok = await importFromUrl(importInput)
+    if (ok) setImportInput('')
+  }
+
   const miniPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
   return (
     <div className="flex h-full flex-col bg-[#08090f] text-white">
-      {/* Top Status Bar */}
+      {/* Top Status Bar with RU/EN Language Switcher */}
       <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2">
         <div className="flex items-center gap-2.5">
           <img src="/icon.png" alt="Soundlex" className="h-8 w-8 rounded-xl shadow-lg" />
@@ -208,20 +225,29 @@ export function App(): React.JSX.Element {
             <div className="text-sm leading-tight font-bold tracking-tight">Soundlex</div>
             <div className="text-[10px] text-zinc-400">
               {cloudOnline
-                ? `Cloud DE • ${cloudLatencyMs ?? '—'} мс`
-                : 'Подключение к Cloud DE…'}
+                ? `Cloud DE • ${cloudLatencyMs ?? '—'} ms`
+                : t.connectingCloud}
             </div>
           </div>
         </div>
-        <div
-          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
-            cloudOnline
-              ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300'
-              : 'border-amber-400/30 bg-amber-500/15 text-amber-200'
-          }`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${cloudOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          <span>{cloudOnline ? 'Без VPN' : 'Офлайн'}</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')}
+            className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold tracking-wide text-zinc-200 uppercase active:scale-95"
+          >
+            {lang === 'ru' ? 'RU / EN' : 'EN / RU'}
+          </button>
+          <div
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+              cloudOnline
+                ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-400/30 bg-amber-500/15 text-amber-200'
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${cloudOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            <span>{cloudOnline ? t.noVpn : t.offline}</span>
+          </div>
         </div>
       </header>
 
@@ -238,319 +264,405 @@ export function App(): React.JSX.Element {
       <main className="no-scrollbar flex-1 overflow-y-auto px-4 pb-40">
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${tab}-${openMix?.id ?? 'main'}`}
+            key={`${tab}-${openMix?.id ?? 'main'}-${libMode}`}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           >
-        {tab === 'home' && openMix ? (
-          <div className="space-y-4 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setOpenMix(null)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Назад</span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(refreshingMixIds[openMix.id])}
-                onClick={() => void refreshSingleMix(openMix)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-100"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshingMixIds[openMix.id] ? 'animate-spin' : ''}`}
-                />
-                <span>Другие треки</span>
-              </button>
-            </div>
-
-            <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-violet-600/25 via-transparent to-emerald-500/15 p-4">
-              <div className="text-[10px] font-semibold tracking-wider text-violet-200 uppercase">
-                {openMix.tag || 'Подборка'}
-              </div>
-              <h1 className="mt-1 text-xl font-bold">{openMix.title}</h1>
-              <p className="mt-0.5 text-xs text-zinc-300">{openMix.subtitle}</p>
-              <button
-                type="button"
-                onClick={() => openMix.tracks[0] && void playTrack(openMix.tracks[0], openMix.tracks)}
-                className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-black"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Слушать весь микс</span>
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              {openMix.tracks.map((tr, idx) => (
-                <TrackRow key={tr.key} track={tr} list={openMix.tracks} rank={idx + 1} />
-              ))}
-            </div>
-          </div>
-        ) : tab === 'home' ? (
-          <div className="space-y-5 pt-1">
-            {/* My Wave Hero */}
-            <div
-              className="rounded-3xl border border-white/10 p-4"
-              style={{
-                background:
-                  'radial-gradient(ellipse 90% 100% at 10% 10%, rgba(124,92,255,0.34), transparent 60%), radial-gradient(ellipse 80% 90% at 95% 95%, rgba(34,197,94,0.22), transparent 60%), rgba(16,18,28,0.85)'
-              }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider text-violet-200 uppercase">
-                    <Sparkles className="h-3 w-3" />
-                    Персональная лента
-                  </div>
-                  <h1 className="mt-0.5 text-2xl font-bold">Моя волна</h1>
-                  <p className="mt-0.5 truncate text-xs text-zinc-300/85">
-                    {waveBasedOn.length > 0 ? `На основе: ${waveBasedOn.join(' • ')}` : 'Подборка треков без VPN'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void loadWave(waveMood, true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/35 text-zinc-200"
-                >
-                  <RefreshCw className={`h-4 w-4 ${waveLoading ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
-
-              <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-1">
-                {MOODS.map((m) => (
+            {openMix ? (
+              <div className="space-y-4 pt-1">
+                <div className="flex items-center justify-between gap-2">
                   <button
-                    key={m.id}
                     type="button"
-                    onClick={() => void loadWave(m.id)}
-                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
-                      waveMood === m.id
-                        ? 'border-white/30 bg-white text-black'
-                        : 'border-white/15 bg-black/25 text-zinc-200'
-                    }`}
+                    onClick={() => setOpenMix(null)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold"
                   >
-                    {m.label}
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>{t.back}</span>
                   </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={waveTracks.length === 0}
-                onClick={() => waveTracks[0] && void playTrack(waveTracks[0], waveTracks)}
-                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-400 to-emerald-400 py-2.5 text-xs font-bold text-black disabled:opacity-50"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>Запустить волну</span>
-              </button>
-            </div>
-
-            {/* Recommended Mixes Carousel */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold">Миксы для тебя</h2>
-                {mixesLoading && <Loader2 className="h-4 w-4 animate-spin text-violet-300" />}
-              </div>
-              <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
-                {mixes.map((pl) => {
-                  const refreshing = Boolean(refreshingMixIds[pl.id])
-                  return (
-                    <motion.div
-                      key={pl.id}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => setOpenMix(pl)}
-                      className="w-36 shrink-0 rounded-2xl border border-white/[0.07] bg-white/[0.04] p-2"
+                  {!openMix.id.startsWith('imp-') && (
+                    <button
+                      type="button"
+                      disabled={Boolean(refreshingMixIds[openMix.id])}
+                      onClick={() => void refreshSingleMix(openMix)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-100"
                     >
-                      <div className="relative aspect-square overflow-hidden rounded-xl bg-zinc-900">
-                        {pl.covers[0] ? (
-                          <img src={pl.covers[0]} alt="" className="h-full w-full object-cover" loading="lazy" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-violet-600/35 to-emerald-500/20">
-                            <Sparkles className="h-7 w-7 text-zinc-200" />
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void refreshSingleMix(pl)
-                          }}
-                          aria-label="Другие треки"
-                          className="absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur"
-                        >
-                          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                        </button>
-                      </div>
-                      <div className="mt-2 truncate text-xs font-bold">{pl.title}</div>
-                      <div className="truncate text-[10px] text-zinc-400">{pl.track_count} тр.</div>
-                    </motion.div>
-                  )
-                })}
-              </div>
-            </section>
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${refreshingMixIds[openMix.id] ? 'animate-spin' : ''}`}
+                      />
+                      <span>{t.otherTracks}</span>
+                    </button>
+                  )}
+                </div>
 
-            {/* Charts */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Flame className="h-4 w-4 text-orange-400" />
-                  <h2 className="text-base font-bold">Топ чарт</h2>
-                </div>
-                <div className="flex gap-1 rounded-full bg-white/[0.06] p-0.5 text-[11px] font-semibold">
+                <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-violet-600/25 via-transparent to-emerald-500/15 p-4">
+                  <div className="text-[10px] font-semibold tracking-wider text-violet-200 uppercase">
+                    {openMix.tag || t.collection}
+                  </div>
+                  <h1 className="mt-1 text-xl font-bold">{openMix.title}</h1>
+                  <p className="mt-0.5 text-xs text-zinc-300">{openMix.subtitle}</p>
                   <button
                     type="button"
-                    onClick={() => void loadCharts('ru')}
-                    className={`rounded-full px-2.5 py-1 ${chartRegion === 'ru' ? 'bg-white text-black' : 'text-zinc-300'}`}
+                    onClick={() => openMix.tracks[0] && void playTrack(openMix.tracks[0], openMix.tracks)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-black"
                   >
-                    РФ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadCharts('global')}
-                    className={`rounded-full px-2.5 py-1 ${chartRegion === 'global' ? 'bg-white text-black' : 'text-zinc-300'}`}
-                  >
-                    Мир
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>{t.playMix}</span>
                   </button>
                 </div>
-              </div>
-              {chartsLoading && charts.length === 0 ? (
-                <div className="flex justify-center py-8">
-                  <Loader2 className="h-5 w-5 animate-spin text-violet-300" />
-                </div>
-              ) : (
+
                 <div className="space-y-1.5">
-                  {charts.slice(0, 20).map((tr, i) => (
-                    <TrackRow key={tr.key} track={tr} list={charts} rank={i + 1} />
+                  {openMix.tracks.map((tr, idx) => (
+                    <TrackRow key={tr.key} track={tr} list={openMix.tracks} rank={idx + 1} />
                   ))}
                 </div>
-              )}
-            </section>
-          </div>
-        ) : tab === 'search' ? (
-          <div className="space-y-4 pt-1">
-            <h1 className="text-xl font-bold">Поиск</h1>
-            <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.05] px-3.5 py-2.5">
-              <Search className="h-4 w-4 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Трек, исполнитель или ремикс…"
-                className="w-full bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
-              />
-              {searching && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-violet-300" />}
-            </div>
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-              {SOURCES.map((src) => (
-                <button
-                  key={src.id}
-                  type="button"
-                  onClick={() => setSearchSource(src.id)}
-                  className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
-                    searchSource === src.id
-                      ? 'border-white/30 bg-white text-black'
-                      : 'border-white/10 bg-white/[0.04] text-zinc-300'
-                  }`}
+              </div>
+            ) : tab === 'home' ? (
+              <div className="space-y-5 pt-1">
+                {/* My Wave Hero */}
+                <div
+                  className="rounded-3xl border border-white/10 p-4"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 90% 100% at 10% 10%, rgba(124,92,255,0.34), transparent 60%), radial-gradient(ellipse 80% 90% at 95% 95%, rgba(34,197,94,0.22), transparent 60%), rgba(16,18,28,0.85)'
+                  }}
                 >
-                  {src.label}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-1.5">
-              {searchResults.map((tr) => (
-                <TrackRow key={tr.key} track={tr} list={searchResults} />
-              ))}
-              {!searching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                <div className="py-10 text-center text-xs text-zinc-500">Ничего не найдено</div>
-              )}
-            </div>
-          </div>
-        ) : tab === 'library' ? (
-          <div className="space-y-4 pt-1">
-            <h1 className="text-xl font-bold">Медиатека</h1>
-            <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.06] p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setLibMode('fav')}
-                className={`rounded-xl py-2 ${libMode === 'fav' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
-              >
-                Избранное ({favorites.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setLibMode('hist')}
-                className={`rounded-xl py-2 ${libMode === 'hist' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
-              >
-                Недавние ({history.length})
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {(libMode === 'fav' ? favorites : history).map((tr) => (
-                <TrackRow
-                  key={tr.key}
-                  track={tr}
-                  list={libMode === 'fav' ? favorites : history}
-                />
-              ))}
-              {(libMode === 'fav' ? favorites : history).length === 0 && (
-                <div className="py-12 text-center text-xs text-zinc-500">
-                  {libMode === 'fav'
-                    ? 'Нажимайте ❤️ на треках, чтобы сохранить их сюда'
-                    : 'История прослушиваний пока пуста'}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4 pt-1">
-            <h1 className="text-xl font-bold">Комнаты Soundlex</h1>
-            <p className="text-xs text-zinc-400">
-              Введите код комнаты или вставьте ссылку из десктопного Soundlex — откроется синхронное прослушивание с общим чатом и Slowed + Reverb.
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={roomInput}
-                onChange={(e) => setRoomInput(e.target.value)}
-                placeholder="Код (например, A7K2M) или ссылка"
-                className="flex-1 rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none"
-              />
-              <button
-                type="button"
-                onClick={openRoomFromInput}
-                className="rounded-2xl bg-gradient-to-r from-violet-500 to-emerald-400 px-4 py-2.5 text-xs font-bold text-black"
-              >
-                Войти
-              </button>
-            </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider text-violet-200 uppercase">
+                        <Sparkles className="h-3 w-3" />
+                        {t.personalFeed}
+                      </div>
+                      <h1 className="mt-0.5 text-2xl font-bold">{t.myWave}</h1>
+                      <p className="mt-0.5 truncate text-xs text-zinc-300/85">
+                        {waveBasedOn.length > 0 ? `${t.basedOn} ${waveBasedOn.join(' • ')}` : t.waveSubtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadWave(waveMood, true)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/35 text-zinc-200"
+                    >
+                      <RefreshCw className={`h-4 w-4 ${waveLoading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
 
-            {roomEmbedUrl && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-zinc-300">
-                  <span className="truncate font-mono">{roomEmbedUrl}</span>
-                  <a
-                    href={roomEmbedUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 text-violet-300"
+                  <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-1">
+                    {MOOD_IDS.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => void loadWave(id)}
+                        className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                          waveMood === id
+                            ? 'border-white/30 bg-white text-black'
+                            : 'border-white/15 bg-black/25 text-zinc-200'
+                        }`}
+                      >
+                        {id === 'personal' ? t.moodPersonal : MOOD_LABELS[id]}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={waveTracks.length === 0}
+                    onClick={() => waveTracks[0] && void playTrack(waveTracks[0], waveTracks)}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-400 to-emerald-400 py-2.5 text-xs font-bold text-black disabled:opacity-50"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Открыть</span>
-                  </a>
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>{t.startWave}</span>
+                  </button>
                 </div>
-                <iframe
-                  src={roomEmbedUrl}
-                  title="Soundlex Room"
-                  allow="autoplay; encrypted-media"
-                  className="h-[460px] w-full rounded-2xl border border-white/10 bg-[#08090f]"
-                />
+
+                {/* Recommended Mixes Carousel */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold">{t.mixesForYou}</h2>
+                    {mixesLoading && <Loader2 className="h-4 w-4 animate-spin text-violet-300" />}
+                  </div>
+                  <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+                    {mixes.map((pl) => {
+                      const refreshing = Boolean(refreshingMixIds[pl.id])
+                      return (
+                        <motion.div
+                          key={pl.id}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => setOpenMix(pl)}
+                          className="w-36 shrink-0 rounded-2xl border border-white/[0.07] bg-white/[0.04] p-2"
+                        >
+                          <div className="relative aspect-square overflow-hidden rounded-xl bg-zinc-900">
+                            {pl.covers[0] ? (
+                              <img src={pl.covers[0]} alt="" className="h-full w-full object-cover" loading="lazy" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-violet-600/35 to-emerald-500/20">
+                                <Sparkles className="h-7 w-7 text-zinc-200" />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void refreshSingleMix(pl)
+                              }}
+                              aria-label={t.otherTracks}
+                              className="absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur"
+                            >
+                              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
+                          <div className="mt-2 truncate text-xs font-bold">{pl.title}</div>
+                          <div className="truncate text-[10px] text-zinc-400">
+                            {pl.track_count} {t.tracksShort}
+                          </div>
+                        </motion.div>
+                      )
+                    })}
+                  </div>
+                </section>
+
+                {/* Charts */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Flame className="h-4 w-4 text-orange-400" />
+                      <h2 className="text-base font-bold">{t.topChart}</h2>
+                    </div>
+                    <div className="flex gap-1 rounded-full bg-white/[0.06] p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => void loadCharts('ru')}
+                        className={`rounded-full px-2.5 py-1 ${chartRegion === 'ru' ? 'bg-white text-black' : 'text-zinc-300'}`}
+                      >
+                        {t.regionRu}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void loadCharts('global')}
+                        className={`rounded-full px-2.5 py-1 ${chartRegion === 'global' ? 'bg-white text-black' : 'text-zinc-300'}`}
+                      >
+                        {t.regionGlobal}
+                      </button>
+                    </div>
+                  </div>
+                  {chartsLoading && charts.length === 0 ? (
+                    <div className="flex justify-center py-8">
+                      <Loader2 className="h-5 w-5 animate-spin text-violet-300" />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {charts.slice(0, 20).map((tr, i) => (
+                        <TrackRow key={tr.key} track={tr} list={charts} rank={i + 1} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            ) : tab === 'search' ? (
+              <div className="space-y-4 pt-1">
+                <h1 className="text-xl font-bold">{t.searchTitle}</h1>
+                <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.05] px-3.5 py-2.5">
+                  <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.searchPlaceholder}
+                    className="w-full bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
+                  />
+                  {searching && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-violet-300" />}
+                </div>
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                  {SOURCES.map((src) => (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() => setSearchSource(src.id)}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                        searchSource === src.id
+                          ? 'border-white/30 bg-white text-black'
+                          : 'border-white/10 bg-white/[0.04] text-zinc-300'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-1.5">
+                  {searchResults.map((tr) => (
+                    <TrackRow key={tr.key} track={tr} list={searchResults} />
+                  ))}
+                  {!searching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+                    <div className="py-10 text-center text-xs text-zinc-500">{t.nothingFound}</div>
+                  )}
+                </div>
+              </div>
+            ) : tab === 'library' ? (
+              <div className="space-y-4 pt-1">
+                <h1 className="text-xl font-bold">{t.libraryTitle}</h1>
+                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-white/[0.06] p-1 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setLibMode('fav')}
+                    className={`rounded-xl py-2 ${libMode === 'fav' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
+                  >
+                    {t.favorites} ({favorites.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibMode('hist')}
+                    className={`rounded-xl py-2 ${libMode === 'hist' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
+                  >
+                    {t.recent} ({history.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibMode('import')}
+                    className={`rounded-xl py-2 ${libMode === 'import' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
+                  >
+                    {t.importTab} ({importedPlaylists.length})
+                  </button>
+                </div>
+
+                {libMode === 'import' ? (
+                  <div className="space-y-4">
+                    <p className="text-xs leading-relaxed text-zinc-400">{t.importHint}</p>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-2 rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5">
+                        <Link2 className="h-4 w-4 shrink-0 text-violet-300" />
+                        <input
+                          type="url"
+                          value={importInput}
+                          onChange={(e) => setImportInput(e.target.value)}
+                          placeholder={t.importPlaceholder}
+                          className="w-full bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={importingUrl || !importInput.trim()}
+                        onClick={() => void handleImportSubmit()}
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-400 to-emerald-400 py-2.5 text-xs font-bold text-black disabled:opacity-50"
+                      >
+                        {importingUrl && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>{importingUrl ? t.importing : t.importBtn}</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {importedPlaylists.map((pl) => (
+                        <div
+                          key={pl.id}
+                          onClick={() =>
+                            setOpenMix({
+                              id: pl.id,
+                              title: pl.name,
+                              subtitle: `${pl.source.toUpperCase()} • ${pl.tracks.length} ${t.tracksShort}`,
+                              tag: t.importTab,
+                              covers: pl.tracks.map((x) => x.cover_url || '').filter(Boolean).slice(0, 4),
+                              track_count: pl.tracks.length,
+                              total_duration: pl.tracks.reduce((a, b) => a + (b.duration || 0), 0),
+                              tracks: pl.tracks
+                            })
+                          }
+                          className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-2.5"
+                        >
+                          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-zinc-900">
+                            {pl.tracks[0]?.cover_url ? (
+                              <img src={pl.tracks[0].cover_url} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-violet-500/25">
+                                <Link2 className="h-5 w-5 text-violet-200" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold">{pl.name}</div>
+                            <div className="text-xs text-zinc-400">
+                              {pl.source.toUpperCase()} • {pl.tracks.length} {t.tracksShort}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              deleteImportedPlaylist(pl.id)
+                            }}
+                            aria-label={t.delete}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                      {importedPlaylists.length === 0 && (
+                        <div className="py-10 text-center text-xs text-zinc-500">{t.emptyImports}</div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(libMode === 'fav' ? favorites : history).map((tr) => (
+                      <TrackRow
+                        key={tr.key}
+                        track={tr}
+                        list={libMode === 'fav' ? favorites : history}
+                      />
+                    ))}
+                    {(libMode === 'fav' ? favorites : history).length === 0 && (
+                      <div className="py-12 text-center text-xs text-zinc-500">
+                        {libMode === 'fav' ? t.emptyFavorites : t.emptyHistory}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4 pt-1">
+                <h1 className="text-xl font-bold">{t.roomsTitle}</h1>
+                <p className="text-xs text-zinc-400">{t.roomsSubtitle}</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={roomInput}
+                    onChange={(e) => setRoomInput(e.target.value)}
+                    placeholder={t.roomPlaceholder}
+                    className="flex-1 rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={openRoomFromInput}
+                    className="rounded-2xl bg-gradient-to-r from-violet-500 to-emerald-400 px-4 py-2.5 text-xs font-bold text-black"
+                  >
+                    {t.enterBtn}
+                  </button>
+                </div>
+
+                {roomEmbedUrl && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-zinc-300">
+                      <span className="truncate font-mono">{roomEmbedUrl}</span>
+                      <a
+                        href={roomEmbedUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 text-violet-300"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>{t.openBtn}</span>
+                      </a>
+                    </div>
+                    <iframe
+                      src={roomEmbedUrl}
+                      title="Soundlex Room"
+                      allow="autoplay; encrypted-media"
+                      className="h-[460px] w-full rounded-2xl border border-white/10 bg-[#08090f]"
+                    />
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -567,51 +679,51 @@ export function App(): React.JSX.Element {
             className="fixed right-3 bottom-[74px] left-3 z-30 overflow-hidden rounded-2xl border border-white/12 bg-[#12141e]/92 backdrop-blur-xl shadow-2xl"
             style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
           >
-          <div className="flex items-center gap-2.5 p-2">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
-              {currentTrack.cover_url ? (
-                <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">♪</div>
-              )}
+            <div className="flex items-center gap-2.5 p-2">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
+                {currentTrack.cover_url ? (
+                  <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">♪</div>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
+                <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void togglePlay()
+                }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
+              >
+                {isLoadingStream ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void nextTrack(false)
+                }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
+              >
+                <SkipForward className="h-4 w-4 fill-current" />
+              </button>
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
-              <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
+            <div className="h-[2px] w-full bg-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-violet-400 to-emerald-400 transition-all"
+                style={{ width: `${miniPct}%` }}
+              />
             </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                void togglePlay()
-              }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
-            >
-              {isLoadingStream ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="ml-0.5 h-4 w-4 fill-current" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                void nextTrack(false)
-              }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-            >
-              <SkipForward className="h-4 w-4 fill-current" />
-            </button>
-          </div>
-          <div className="h-[2px] w-full bg-white/10">
-            <div
-              className="h-full bg-gradient-to-r from-violet-400 to-emerald-400 transition-all"
-              style={{ width: `${miniPct}%` }}
-            />
-          </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -620,10 +732,10 @@ export function App(): React.JSX.Element {
       <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-20 grid grid-cols-4 border-t border-white/[0.08] bg-[#0a0b12]/94 pt-2 backdrop-blur-xl">
         {(
           [
-            ['home', 'Главная', Home],
-            ['search', 'Поиск', Search],
-            ['library', 'Медиатека', Library],
-            ['room', 'Комната', Radio]
+            ['home', t.tabHome, Home],
+            ['search', t.tabSearch, Search],
+            ['library', t.tabLibrary, Library],
+            ['room', t.tabRoom, Radio]
           ] as Array<[MobileTab, string, typeof Home]>
         ).map(([id, label, Icon]) => {
           const active = tab === id
@@ -631,7 +743,10 @@ export function App(): React.JSX.Element {
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              onClick={() => {
+                setOpenMix(null)
+                setTab(id)
+              }}
               className={`flex flex-col items-center gap-1 pb-1 text-[10px] font-semibold transition-colors ${
                 active ? 'text-white' : 'text-zinc-500'
               }`}

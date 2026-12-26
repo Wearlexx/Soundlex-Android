@@ -14,14 +14,53 @@ import {
   fetchLyrics,
   fetchMixes,
   fetchWave,
+  importUrlFromCloud,
   refreshMix,
   resolveStream,
   searchTracks
 } from '../services/api'
 import { mobileAudio } from '../audio/mobileAudioEngine'
+import type { Lang } from '../i18n'
 
 const FAV_KEY = 'soundlex.mobile.favorites'
 const HIST_KEY = 'soundlex.mobile.history'
+const IMP_KEY = 'soundlex.mobile.imports'
+const LANG_KEY = 'soundlex.lang'
+
+export interface ImportedPlaylist {
+  id: string
+  name: string
+  source: string
+  createdAt: string
+  tracks: TrackItem[]
+}
+
+function readLang(): Lang {
+  try {
+    return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'ru'
+  } catch {
+    return 'ru'
+  }
+}
+
+function loadImports(): ImportedPlaylist[] {
+  try {
+    const raw = localStorage.getItem(IMP_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveImports(items: ImportedPlaylist[]): void {
+  try {
+    localStorage.setItem(IMP_KEY, JSON.stringify(items))
+  } catch {
+    // Ignore
+  }
+}
 
 export const EFFECT_PRESETS: Record<'normal' | 'slowed' | 'nightcore', { speed: number; reverb: number }> = {
   normal: { speed: 1.0, reverb: 0 },
@@ -49,9 +88,13 @@ function saveList(key: string, items: TrackItem[]): void {
 }
 
 interface MobileState {
+  lang: Lang
   tab: MobileTab
   cloudOnline: boolean
   cloudLatencyMs: number | null
+
+  importedPlaylists: ImportedPlaylist[]
+  importingUrl: boolean
 
   waveMood: string
   waveTracks: TrackItem[]
@@ -93,6 +136,9 @@ interface MobileState {
   lyricsLoading: boolean
   nowPlayingOpen: boolean
 
+  setLang: (lang: Lang) => void
+  importFromUrl: (url: string) => Promise<boolean>
+  deleteImportedPlaylist: (id: string) => void
   setTab: (tab: MobileTab) => void
   setNowPlayingOpen: (open: boolean) => void
   setOpenMix: (pl: MixPlaylist | null) => void
@@ -123,9 +169,13 @@ interface MobileState {
 let audioBound = false
 
 export const useMobileStore = create<MobileState>((set, get) => ({
+  lang: readLang(),
   tab: 'home',
   cloudOnline: false,
   cloudLatencyMs: null,
+
+  importedPlaylists: loadImports(),
+  importingUrl: false,
 
   waveMood: 'personal',
   waveTracks: [],
@@ -167,6 +217,47 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   lyricsLoading: false,
   nowPlayingOpen: false,
 
+  setLang: (lang) => {
+    try {
+      localStorage.setItem(LANG_KEY, lang)
+    } catch {
+      // Ignore
+    }
+    set({ lang })
+  },
+  importFromUrl: async (url) => {
+    const clean = url.trim()
+    if (!clean) return false
+    set({ importingUrl: true, error: null })
+    try {
+      const data = await importUrlFromCloud(clean, 30)
+      if (!data.tracks || data.tracks.length === 0) {
+        throw new Error('Треки по ссылке не найдены')
+      }
+      const next: ImportedPlaylist = {
+        id: `imp-${Date.now()}`,
+        name: data.playlist_name || 'Импорт',
+        source: data.source || 'url',
+        createdAt: new Date().toISOString(),
+        tracks: data.tracks
+      }
+      const updated = [next, ...get().importedPlaylists]
+      saveImports(updated)
+      set({ importedPlaylists: updated, importingUrl: false })
+      return true
+    } catch (err) {
+      set({
+        importingUrl: false,
+        error: err instanceof Error ? err.message : 'Не удалось импортировать ссылку'
+      })
+      return false
+    }
+  },
+  deleteImportedPlaylist: (id) => {
+    const updated = get().importedPlaylists.filter((p) => p.id !== id)
+    saveImports(updated)
+    set({ importedPlaylists: updated })
+  },
   setTab: (tab) => set({ tab }),
   setNowPlayingOpen: (open) => set({ nowPlayingOpen: open }),
   setOpenMix: (pl) => set({ openMix: pl }),

@@ -135,6 +135,22 @@ export async function fetchLyrics(track: TrackItem): Promise<LyricsResult> {
   return (await res.json()) as LyricsResult
 }
 
+export async function importUrlFromCloud(
+  url: string,
+  limit = 30
+): Promise<{ playlist_name: string; source: string; tracks: TrackItem[] }> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/cloud/import-url`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url.trim(), limit })
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string }
+    throw new Error(err.detail || 'Не удалось импортировать ссылку')
+  }
+  return (await res.json()) as { playlist_name: string; source: string; tracks: TrackItem[] }
+}
+
 export function formatTime(sec: number): string {
   const n = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0))
   return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`
