@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Flame,
+  FolderPlus,
   Heart,
   Home,
   Library,
@@ -230,6 +231,8 @@ export function App(): React.JSX.Element {
   const syncWithCloud = useMobileStore((s) => s.syncWithCloud)
   const importedPlaylists = useMobileStore((s) => s.importedPlaylists)
   const importingUrl = useMobileStore((s) => s.importingUrl)
+  const importingLocal = useMobileStore((s) => s.importingLocal)
+  const importLocalFiles = useMobileStore((s) => s.importLocalFiles)
   const currentTrack = useMobileStore((s) => s.currentTrack)
   const isPlaying = useMobileStore((s) => s.isPlaying)
   const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
@@ -281,6 +284,7 @@ export function App(): React.JSX.Element {
   const initAuth = useAuthStore((s) => s.init)
 
   const mainRef = useRef<HTMLElement | null>(null)
+  const localFileInputRef = useRef<HTMLInputElement | null>(null)
   const pullStartYRef = useRef<number | null>(null)
   const [pullY, setPullY] = useState(0)
   const [pullRefreshing, setPullRefreshing] = useState(false)
@@ -366,6 +370,14 @@ export function App(): React.JSX.Element {
   const handleImportSubmit = async (): Promise<void> => {
     const ok = await importFromUrl(importInput)
     if (ok) setImportInput('')
+  }
+
+  const handleLocalFilesChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const files = e.target.files
+    if (!files || files.length === 0) return
+    const count = await importLocalFiles(files)
+    e.target.value = ''
+    if (count > 0) setLibMode('offline')
   }
 
   const miniPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
@@ -931,20 +943,35 @@ export function App(): React.JSX.Element {
                   </div>
                 ) : libMode === 'offline' ? (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs text-zinc-400">
                         {offlineTracks.length} {t.tracksShort} • {(offlineBytes / (1024 * 1024)).toFixed(1)} MB
                       </span>
-                      {offlineTracks.length > 0 && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => void clearAllOffline()}
-                          className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/12 px-3 py-1 text-[11px] font-semibold text-rose-200"
+                          disabled={importingLocal}
+                          onClick={() => localFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-100 disabled:opacity-50"
                         >
-                          <Trash2 className="h-3 w-3" />
-                          <span>{t.clearCache}</span>
+                          {importingLocal ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <FolderPlus className="h-3 w-3" />
+                          )}
+                          <span>{importingLocal ? t.importingLocal : t.importLocalBtn}</span>
                         </button>
-                      )}
+                        {offlineTracks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void clearAllOffline()}
+                            className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/12 px-3 py-1 text-[11px] font-semibold text-rose-200"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>{t.clearCache}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-1.5">
                       {offlineTracks.map((tr) => (
@@ -1037,6 +1064,22 @@ export function App(): React.JSX.Element {
                   </div>
                 ) : libMode === 'import' ? (
                   <div className="space-y-4">
+                    <div className="space-y-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3.5">
+                      <p className="text-xs leading-relaxed text-zinc-300">{t.importLocalHint}</p>
+                      <button
+                        type="button"
+                        disabled={importingLocal}
+                        onClick={() => localFileInputRef.current?.click()}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/20 py-2.5 text-xs font-bold text-emerald-100 disabled:opacity-50"
+                      >
+                        {importingLocal ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <FolderPlus className="h-4 w-4" />
+                        )}
+                        <span>{importingLocal ? t.importingLocal : t.importLocalBtn}</span>
+                      </button>
+                    </div>
                     <p className="text-xs leading-relaxed text-zinc-400">{t.importHint}</p>
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center gap-2 rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5">
@@ -1269,6 +1312,14 @@ export function App(): React.JSX.Element {
         })}
       </nav>
 
+      <input
+        ref={localFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac"
+        multiple
+        onChange={(e) => void handleLocalFilesChange(e)}
+        className="hidden"
+      />
       <NowPlayingSheet />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

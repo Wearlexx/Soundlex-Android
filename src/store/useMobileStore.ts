@@ -29,6 +29,7 @@ import {
   getOfflineBlobUrl,
   listOfflineTracks,
   removeTrackOffline,
+  saveLocalFileOffline,
   saveTrackOffline
 } from '../services/offlineCache'
 import type { Lang } from '../i18n'
@@ -261,6 +262,7 @@ interface MobileState {
 
   importedPlaylists: ImportedPlaylist[]
   importingUrl: boolean
+  importingLocal: boolean
 
   playlists: UserPlaylist[]
   pcLibrary: TrackItem[]
@@ -318,6 +320,7 @@ interface MobileState {
   setCloudStatus: (online: boolean, latencyMs: number | null) => void
   clearHistory: () => void
   importFromUrl: (url: string) => Promise<boolean>
+  importLocalFiles: (files: FileList | File[]) => Promise<number>
   deleteImportedPlaylist: (id: string) => void
   createPlaylist: (name: string) => UserPlaylist | null
   deletePlaylist: (id: string) => void
@@ -367,6 +370,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
 
   importedPlaylists: loadImports(),
   importingUrl: false,
+  importingLocal: false,
 
   playlists: loadPlaylists(),
   pcLibrary: loadList(PC_LIB_KEY),
@@ -460,6 +464,31 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       })
       return false
     }
+  },
+  importLocalFiles: async (files) => {
+    const arr = Array.from(files).filter(
+      (f) => f.size > 0 && (f.type.startsWith('audio/') || /\.(mp3|m4a|wav|flac|ogg|opus|aac|wma)$/i.test(f.name))
+    )
+    if (arr.length === 0) return 0
+    set({ importingLocal: true, error: null })
+    let count = 0
+    try {
+      for (const file of arr) {
+        try {
+          await saveLocalFileOffline(file)
+          count += 1
+        } catch {
+          // Skip unreadable file
+        }
+      }
+      const { tracks, totalBytes } = await listOfflineTracks()
+      const keyMap: Record<string, boolean> = {}
+      for (const tr of tracks) keyMap[tr.key] = true
+      set({ offlineTracks: tracks, offlineKeys: keyMap, offlineBytes: totalBytes })
+    } finally {
+      set({ importingLocal: false })
+    }
+    return count
   },
   deleteImportedPlaylist: (id) => {
     const updated = get().importedPlaylists.filter((p) => p.id !== id)

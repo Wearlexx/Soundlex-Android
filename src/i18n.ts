@@ -81,7 +81,10 @@ export const I18N = {
     offlineTab: 'Офлайн',
     emptyOffline: 'Нажмите ↓ на любом треке, чтобы сохранить его для прослушивания без интернета.',
     savedOffline: 'Офлайн',
-    clearCache: 'Очистить'
+    clearCache: 'Очистить',
+    importLocalBtn: 'Выбрать файлы с телефона',
+    importingLocal: 'Добавляем файлы…',
+    importLocalHint: 'Выберите MP3, M4A, FLAC, WAV или OGG из памяти телефона — они сохранятся в разделе «Офлайн» и будут работать без интернета.'
   },
   en: {
     noVpn: 'No VPN',
@@ -163,6 +166,9 @@ export const I18N = {
     offlineTab: 'Offline',
     emptyOffline: 'Tap ↓ on any track to save it for offline listening without internet.',
     savedOffline: 'Offline',
-    clearCache: 'Clear'
+    clearCache: 'Clear',
+    importLocalBtn: 'Import audio from phone',
+    importingLocal: 'Importing files…',
+    importLocalHint: 'Pick MP3, M4A, FLAC, WAV or OGG files from your phone — they are saved to Offline and work without internet.'
   }
 } as const
