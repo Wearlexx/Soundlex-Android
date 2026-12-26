@@ -101,6 +101,7 @@ export async function resolveStream(
       artist: track.artist,
       source_url: track.download_url ?? null,
       ym_id: track.ym_id ?? null,
+      expected_duration: Number(track.duration || 0),
       force_refresh: forceRefresh
     })
   })
@@ -117,6 +118,24 @@ export async function resolveStream(
     url: `${CLOUD_API_BASE}${data.stream_url}`,
     duration: Number(data.duration || 0),
     isPreview: Boolean(data.is_preview)
+  }
+}
+
+export async function prefetchStream(track: TrackItem): Promise<void> {
+  try {
+    await fetch(`${CLOUD_API_BASE}/api/discover/prefetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: track.title,
+        artist: track.artist,
+        source_url: track.download_url ?? null,
+        ym_id: track.ym_id ?? null,
+        expected_duration: Number(track.duration || 0)
+      })
+    })
+  } catch {
+    // Non-fatal
   }
 }
 

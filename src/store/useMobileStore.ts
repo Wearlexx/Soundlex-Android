@@ -15,6 +15,7 @@ import {
   fetchMixes,
   fetchWave,
   importUrlFromCloud,
+  prefetchStream,
   refreshMix,
   resolveStream,
   searchTracks
@@ -137,6 +138,8 @@ interface MobileState {
   nowPlayingOpen: boolean
 
   setLang: (lang: Lang) => void
+  setCloudStatus: (online: boolean, latencyMs: number | null) => void
+  clearHistory: () => void
   importFromUrl: (url: string) => Promise<boolean>
   deleteImportedPlaylist: (id: string) => void
   setTab: (tab: MobileTab) => void
@@ -224,6 +227,11 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       // Ignore
     }
     set({ lang })
+  },
+  setCloudStatus: (online, latencyMs) => set({ cloudOnline: online, cloudLatencyMs: latencyMs }),
+  clearHistory: () => {
+    saveList(HIST_KEY, [])
+    set({ history: [] })
   },
   importFromUrl: async (url) => {
     const clean = url.trim()
@@ -398,15 +406,30 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     })
 
     try {
-      const stream = await resolveStream(track)
+      let stream
+      try {
+        stream = await resolveStream(track, false)
+      } catch {
+        // Automatic 1x retry with force_refresh when a track stalls or fails
+        stream = await resolveStream(track, true)
+      }
       if (get().currentTrack?.key !== track.key) return
       set({
-        duration: track.duration > 0 ? track.duration : stream.duration,
+        duration: stream.duration > 0 ? stream.duration : track.duration || 0,
         isPreview: stream.isPreview,
         isLoadingStream: false
       })
       await mobileAudio.loadAndPlay(stream.url, track)
       void get().loadLyricsForCurrent()
+      // Prefetch next track in background for instant switching
+      const nextItem = nextQueue[nextIdx + 1]
+      if (nextItem) {
+        setTimeout(() => {
+          if (get().currentTrack?.key === track.key) {
+            void prefetchStream(nextItem)
+          }
+        }, 2000)
+      }
     } catch (err) {
       if (get().currentTrack?.key === track.key) {
         set({

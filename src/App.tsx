@@ -15,16 +15,21 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Settings,
   SkipForward,
   Sparkles,
   Trash2,
+  User,
   X
 } from 'lucide-react'
 import { CLOUD_API_BASE, formatTime } from './services/api'
 import { useMobileStore } from './store/useMobileStore'
+import { useAuthStore } from './store/useAuthStore'
 import { I18N } from './i18n'
 import type { DiscoverSource, MobileTab, TrackItem } from './types'
 import { NowPlayingSheet } from './components/NowPlayingSheet'
+import { ProfileModal } from './components/ProfileModal'
+import { SettingsModal } from './components/SettingsModal'
 
 const SOURCES: Array<{ id: DiscoverSource; label: string }> = [
   { id: 'yandex', label: 'Яндекс' },
@@ -182,10 +187,15 @@ export function App(): React.JSX.Element {
   const [importInput, setImportInput] = useState('')
   const [roomInput, setRoomInput] = useState('')
   const [roomEmbedUrl, setRoomEmbedUrl] = useState<string | null>(null)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const authProfile = useAuthStore((s) => s.profile)
+  const initAuth = useAuthStore((s) => s.init)
 
   useEffect(() => {
     void init()
-  }, [init])
+    void initAuth()
+  }, [init, initAuth])
 
   useEffect(() => {
     if (tab !== 'search') return
@@ -236,18 +246,28 @@ export function App(): React.JSX.Element {
             onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')}
             className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold tracking-wide text-zinc-200 uppercase active:scale-95"
           >
-            {lang === 'ru' ? 'RU / EN' : 'EN / RU'}
+            {lang === 'ru' ? 'RU' : 'EN'}
           </button>
-          <div
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
-              cloudOnline
-                ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300'
-                : 'border-amber-400/30 bg-amber-500/15 text-amber-200'
-            }`}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/12 bg-white/[0.06] text-zinc-200 active:scale-95"
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${cloudOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-            <span>{cloudOnline ? t.noVpn : t.offline}</span>
-          </div>
+            <Settings className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            aria-label="Profile"
+            className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-gradient-to-br from-violet-500/35 to-emerald-500/25 text-white active:scale-95"
+          >
+            {authProfile?.avatar_url ? (
+              <img src={authProfile.avatar_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <User className="h-4 w-4" />
+            )}
+          </button>
         </div>
       </header>
 
@@ -759,6 +779,8 @@ export function App(): React.JSX.Element {
       </nav>
 
       <NowPlayingSheet />
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   )
 }

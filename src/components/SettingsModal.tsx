@@ -1,0 +1,145 @@
+import { AnimatePresence, motion } from 'framer-motion'
+import { Cloud, Globe, Loader2, RefreshCw, Settings, Trash2, X } from 'lucide-react'
+import { useState } from 'react'
+import { fetchCloudHealth } from '../services/api'
+import { useMobileStore } from '../store/useMobileStore'
+
+export function SettingsModal({
+  open,
+  onClose
+}: {
+  open: boolean
+  onClose: () => void
+}): React.JSX.Element {
+  const lang = useMobileStore((s) => s.lang)
+  const setLang = useMobileStore((s) => s.setLang)
+  const cloudOnline = useMobileStore((s) => s.cloudOnline)
+  const cloudLatencyMs = useMobileStore((s) => s.cloudLatencyMs)
+  const clearHistory = useMobileStore((s) => s.clearHistory)
+  const setCloudStatus = useMobileStore((s) => s.setCloudStatus)
+  const [checking, setChecking] = useState(false)
+
+  const handleCheck = async (): Promise<void> => {
+    setChecking(true)
+    const res = await fetchCloudHealth()
+    setCloudStatus(res.online, res.latencyMs)
+    setChecking(false)
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm"
+          />
+          <motion.div
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+            className="safe-bottom fixed right-0 bottom-0 left-0 z-[90] max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#0e1019] px-5 pt-3 pb-7 shadow-2xl"
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-base font-bold text-white">
+                <Settings className="h-5 w-5 text-violet-300" />
+                <span>{lang === 'ru' ? 'Настройки' : 'Settings'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-zinc-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Language */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                  <Globe className="h-4 w-4 text-sky-300" />
+                  <span>{lang === 'ru' ? 'Язык интерфейса' : 'Interface Language'}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLang('ru')}
+                    className={`rounded-xl border py-2 text-xs font-semibold ${
+                      lang === 'ru'
+                        ? 'border-white/35 bg-white/[0.15] text-white'
+                        : 'border-white/10 bg-white/[0.03] text-zinc-400'
+                    }`}
+                  >
+                    Русский (RU)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang('en')}
+                    className={`rounded-xl border py-2 text-xs font-semibold ${
+                      lang === 'en'
+                        ? 'border-white/35 bg-white/[0.15] text-white'
+                        : 'border-white/10 bg-white/[0.03] text-zinc-400'
+                    }`}
+                  >
+                    English (EN)
+                  </button>
+                </div>
+              </div>
+
+              {/* Cloud DE */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <Cloud className="h-4 w-4 text-emerald-300" />
+                    <span>Cloud DE</span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      cloudOnline ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    {cloudOnline ? `${cloudLatencyMs ?? '—'} ms` : lang === 'ru' ? 'Офлайн' : 'Offline'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={checking}
+                  onClick={() => void handleCheck()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.07] py-2 text-xs font-semibold text-white"
+                >
+                  {checking ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>{lang === 'ru' ? 'Проверить соединение' : 'Check connection'}</span>
+                </button>
+              </div>
+
+              {/* History */}
+              <button
+                type="button"
+                onClick={() => clearHistory()}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-3 text-xs font-semibold text-zinc-200"
+              >
+                <Trash2 className="h-4 w-4 text-rose-300" />
+                <span>{lang === 'ru' ? 'Очистить историю прослушиваний' : 'Clear listening history'}</span>
+              </button>
+
+              <div className="pt-1 text-center text-[11px] text-zinc-500">
+                Soundlex Android v1.0.0 • Cloud DE
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+}
