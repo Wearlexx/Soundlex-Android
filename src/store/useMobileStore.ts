@@ -24,6 +24,13 @@ import {
   searchTracks
 } from '../services/api'
 import { mobileAudio } from '../audio/mobileAudioEngine'
+import {
+  clearOfflineCache,
+  getOfflineBlobUrl,
+  listOfflineTracks,
+  removeTrackOffline,
+  saveTrackOffline
+} from '../services/offlineCache'
 import type { Lang } from '../i18n'
 
 const FAV_KEY = 'soundlex.mobile.favorites'
@@ -282,6 +289,10 @@ interface MobileState {
 
   favorites: TrackItem[]
   history: TrackItem[]
+  offlineTracks: TrackItem[]
+  offlineKeys: Record<string, boolean>
+  downloadingKeys: Record<string, boolean>
+  offlineBytes: number
 
   queue: TrackItem[]
   currentIndex: number
@@ -339,6 +350,9 @@ interface MobileState {
   setEqBand: (idx: number, db: number) => void
   resetEq: () => void
   toggleFavorite: (track: TrackItem) => void
+  downloadTrackOffline: (track: TrackItem) => Promise<void>
+  removeOfflineTrack: (key: string) => Promise<void>
+  clearAllOffline: () => Promise<void>
   loadLyricsForCurrent: () => Promise<void>
   clearError: () => void
 }
@@ -381,6 +395,10 @@ export const useMobileStore = create<MobileState>((set, get) => ({
 
   favorites: loadList(FAV_KEY),
   history: loadList(HIST_KEY),
+  offlineTracks: [],
+  offlineKeys: {},
+  downloadingKeys: {},
+  offlineBytes: 0,
 
   queue: [],
   currentIndex: -1,
@@ -673,6 +691,12 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       })
     }
 
+    void listOfflineTracks().then(({ tracks, totalBytes }) => {
+      const keyMap: Record<string, boolean> = {}
+      for (const tr of tracks) keyMap[tr.key] = true
+      set({ offlineTracks: tracks, offlineKeys: keyMap, offlineBytes: totalBytes })
+    })
+
     const health = await fetchCloudHealth()
     set({ cloudOnline: health.online, cloudLatencyMs: health.latencyMs })
     await Promise.allSettled([
@@ -798,6 +822,19 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     })
 
     try {
+      const offlineUrl = await getOfflineBlobUrl(track.key)
+      if (offlineUrl) {
+        if (get().currentTrack?.key !== track.key) return
+        set({
+          duration: track.duration || 0,
+          isPreview: false,
+          isLoadingStream: false
+        })
+        await mobileAudio.loadAndPlay(offlineUrl, track)
+        void get().loadLyricsForCurrent()
+        return
+      }
+
       let stream
       try {
         stream = await resolveStream(track, false)
@@ -924,6 +961,40 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     set({ favorites: next })
     if (pushSyncTimer) clearTimeout(pushSyncTimer)
     pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+  },
+
+  downloadTrackOffline: async (track) => {
+    if (get().downloadingKeys[track.key] || get().offlineKeys[track.key]) return
+    set((s) => ({ downloadingKeys: { ...s.downloadingKeys, [track.key]: true }, error: null }))
+    try {
+      const stream = await resolveStream(track, false)
+      await saveTrackOffline(compactTrack(track), stream.url)
+      const { tracks, totalBytes } = await listOfflineTracks()
+      const keyMap: Record<string, boolean> = {}
+      for (const tr of tracks) keyMap[tr.key] = true
+      set({ offlineTracks: tracks, offlineKeys: keyMap, offlineBytes: totalBytes })
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Не удалось сохранить офлайн' })
+    } finally {
+      set((s) => {
+        const next = { ...s.downloadingKeys }
+        delete next[track.key]
+        return { downloadingKeys: next }
+      })
+    }
+  },
+
+  removeOfflineTrack: async (key) => {
+    await removeTrackOffline(key).catch(() => {})
+    const { tracks, totalBytes } = await listOfflineTracks()
+    const keyMap: Record<string, boolean> = {}
+    for (const tr of tracks) keyMap[tr.key] = true
+    set({ offlineTracks: tracks, offlineKeys: keyMap, offlineBytes: totalBytes })
+  },
+
+  clearAllOffline: async () => {
+    await clearOfflineCache().catch(() => {})
+    set({ offlineTracks: [], offlineKeys: {}, offlineBytes: 0 })
   },
 
   loadLyricsForCurrent: async () => {

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   Disc3,
+  Download,
   ExternalLink,
   Flame,
   Heart,
@@ -80,11 +81,17 @@ function TrackRow({
   const isPlaying = useMobileStore((s) => s.isPlaying)
   const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
   const favorites = useMobileStore((s) => s.favorites)
+  const offlineKeys = useMobileStore((s) => s.offlineKeys)
+  const downloadingKeys = useMobileStore((s) => s.downloadingKeys)
   const playTrack = useMobileStore((s) => s.playTrack)
   const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
+  const downloadTrackOffline = useMobileStore((s) => s.downloadTrackOffline)
+  const removeOfflineTrack = useMobileStore((s) => s.removeOfflineTrack)
 
   const active = currentTrack?.key === track.key
   const isFav = favorites.some((f) => f.key === track.key)
+  const isOffline = Boolean(offlineKeys[track.key])
+  const isDownloading = Boolean(downloadingKeys[track.key])
 
   return (
     <div
@@ -136,6 +143,25 @@ function TrackRow({
         </div>
       </button>
 
+      <button
+        type="button"
+        onClick={() => {
+          if (isOffline) void removeOfflineTrack(track.key)
+          else void downloadTrackOffline(track)
+        }}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+          isOffline ? 'text-emerald-400' : 'text-zinc-500 active:bg-white/10 active:text-white'
+        }`}
+        aria-label="Offline"
+      >
+        {isDownloading ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
+        ) : isOffline ? (
+          <Check className="h-3.5 w-3.5" />
+        ) : (
+          <Download className="h-3.5 w-3.5" />
+        )}
+      </button>
       {onAddToPlaylist && (
         <button
           type="button"
@@ -197,6 +223,9 @@ export function App(): React.JSX.Element {
   const history = useMobileStore((s) => s.history)
   const playlists = useMobileStore((s) => s.playlists)
   const pcLibrary = useMobileStore((s) => s.pcLibrary)
+  const offlineTracks = useMobileStore((s) => s.offlineTracks)
+  const offlineBytes = useMobileStore((s) => s.offlineBytes)
+  const clearAllOffline = useMobileStore((s) => s.clearAllOffline)
   const syncingCloud = useMobileStore((s) => s.syncingCloud)
   const syncWithCloud = useMobileStore((s) => s.syncWithCloud)
   const importedPlaylists = useMobileStore((s) => s.importedPlaylists)
@@ -231,7 +260,7 @@ export function App(): React.JSX.Element {
   const clearError = useMobileStore((s) => s.clearError)
 
   const [homeFeedTab, setHomeFeedTab] = useState<'recs' | 'charts'>('recs')
-  const [libMode, setLibMode] = useState<'pc' | 'fav' | 'playlists' | 'hist' | 'import'>('pc')
+  const [libMode, setLibMode] = useState<'pc' | 'fav' | 'playlists' | 'offline' | 'hist' | 'import'>('pc')
 
   const formatDurationMinutes = (sec: number): string => {
     const totalMin = Math.max(0, Math.round((sec || 0) / 60))
@@ -847,6 +876,13 @@ export function App(): React.JSX.Element {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setLibMode('offline')}
+                    className={`shrink-0 rounded-xl px-3 py-2 ${libMode === 'offline' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
+                  >
+                    {t.offlineTab} ({offlineTracks.length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setLibMode('hist')}
                     className={`shrink-0 rounded-xl px-3 py-2 ${libMode === 'hist' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
                   >
@@ -889,6 +925,39 @@ export function App(): React.JSX.Element {
                       {pcLibrary.length === 0 && (
                         <div className="py-10 text-center text-xs leading-relaxed text-zinc-500">
                           {t.emptyPcLibrary}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : libMode === 'offline' ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-zinc-400">
+                        {offlineTracks.length} {t.tracksShort} • {(offlineBytes / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                      {offlineTracks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void clearAllOffline()}
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/12 px-3 py-1 text-[11px] font-semibold text-rose-200"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>{t.clearCache}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      {offlineTracks.map((tr) => (
+                        <TrackRow
+                          key={tr.key}
+                          track={tr}
+                          list={offlineTracks}
+                          onAddToPlaylist={setPickerTrack}
+                        />
+                      ))}
+                      {offlineTracks.length === 0 && (
+                        <div className="py-10 text-center text-xs leading-relaxed text-zinc-500">
+                          {t.emptyOffline}
                         </div>
                       )}
                     </div>

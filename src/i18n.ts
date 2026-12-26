@@ -77,7 +77,11 @@ export const I18N = {
     playlistsAndMixes: 'Плейлисты и миксы для вас',
     playlistsAndMixesSub: 'Подборки по вашей библиотеке и настроению',
     minShort: 'мин',
-    hrShort: 'ч'
+    hrShort: 'ч',
+    offlineTab: 'Офлайн',
+    emptyOffline: 'Нажмите ↓ на любом треке, чтобы сохранить его для прослушивания без интернета.',
+    savedOffline: 'Офлайн',
+    clearCache: 'Очистить'
   },
   en: {
     noVpn: 'No VPN',
@@ -155,6 +159,10 @@ export const I18N = {
     playlistsAndMixes: 'Playlists & mixes for you',
     playlistsAndMixesSub: 'Collections tailored to your library & mood',
     minShort: 'min',
-    hrShort: 'h'
+    hrShort: 'h',
+    offlineTab: 'Offline',
+    emptyOffline: 'Tap ↓ on any track to save it for offline listening without internet.',
+    savedOffline: 'Offline',
+    clearCache: 'Clear'
   }
 } as const

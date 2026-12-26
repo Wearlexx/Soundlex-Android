@@ -1,4 +1,24 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { PluginListenerHandle } from '@capacitor/core'
 import type { TrackItem } from '../types'
+
+interface MediaNotificationPluginApi {
+  update: (opts: {
+    title: string
+    artist: string
+    coverUrl?: string
+    isPlaying: boolean
+    durationSec?: number
+    positionSec?: number
+  }) => Promise<void>
+  stop: () => Promise<void>
+  addListener: (
+    eventName: 'mediaAction',
+    cb: (data: { action: string }) => void
+  ) => Promise<PluginListenerHandle>
+}
+
+const MediaNotification = registerPlugin<MediaNotificationPluginApi>('MediaNotification')
 
 const EQ_FREQS = [60, 230, 910, 3600, 14000]
 
@@ -22,6 +42,8 @@ class MobileAudioEngine {
   private reverb = 0
   private eqBands = [0, 0, 0, 0, 0]
   private callbacks: EngineCallbacks | null = null
+  private currentTrack: TrackItem | null = null
+  private nativeBound = false
 
   constructor() {
     this.audio = new Audio()
@@ -37,8 +59,14 @@ class MobileAudioEngine {
         this.callbacks?.onDurationChange(this.audio.duration)
       }
     })
-    this.audio.addEventListener('play', () => this.callbacks?.onPlayStateChange(true))
-    this.audio.addEventListener('pause', () => this.callbacks?.onPlayStateChange(false))
+    this.audio.addEventListener('play', () => {
+      this.callbacks?.onPlayStateChange(true)
+      this.syncNativeNotification(true)
+    })
+    this.audio.addEventListener('pause', () => {
+      this.callbacks?.onPlayStateChange(false)
+      this.syncNativeNotification(false)
+    })
     this.audio.addEventListener('ended', () => this.callbacks?.onEnded())
     this.audio.addEventListener('error', () => {
       this.callbacks?.onError('Не удалось воспроизвести трек')
@@ -60,6 +88,30 @@ class MobileAudioEngine {
         // Ignore unsupported handlers
       }
     }
+    if (!this.nativeBound && Capacitor.isNativePlatform()) {
+      this.nativeBound = true
+      void MediaNotification.addListener('mediaAction', ({ action }) => {
+        if (action === 'play') void this.play()
+        else if (action === 'pause') this.pause()
+        else if (action === 'toggle') {
+          if (this.audio.paused) void this.play()
+          else this.pause()
+        } else if (action === 'next') this.callbacks?.onNext?.()
+        else if (action === 'prev') this.callbacks?.onPrev?.()
+      }).catch(() => {})
+    }
+  }
+
+  private syncNativeNotification(playing: boolean): void {
+    if (!Capacitor.isNativePlatform() || !this.currentTrack) return
+    void MediaNotification.update({
+      title: this.currentTrack.title,
+      artist: this.currentTrack.artist,
+      coverUrl: this.currentTrack.cover_url || '',
+      isPlaying: playing,
+      durationSec: Number.isFinite(this.audio.duration) ? this.audio.duration : this.currentTrack.duration || 0,
+      positionSec: this.audio.currentTime || 0
+    }).catch(() => {})
   }
 
   private ensureDsp(): void {
@@ -153,6 +205,7 @@ class MobileAudioEngine {
   }
 
   public async loadAndPlay(url: string, track: TrackItem): Promise<void> {
+    this.currentTrack = track
     this.ensureDsp()
     this.audio.src = url
     this.audio.load()
@@ -160,6 +213,7 @@ class MobileAudioEngine {
     this.audio.playbackRate = this.speed
     this.applyReverb()
     this.updateMetadata(track)
+    this.syncNativeNotification(true)
     await this.audio.play()
   }
 

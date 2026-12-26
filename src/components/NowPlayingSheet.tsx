@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Disc3,
+  Download,
   Heart,
   ListMusic,
   ListPlus,
@@ -45,6 +46,10 @@ export function NowPlayingSheet(): React.JSX.Element {
   const effect = useMobileStore((s) => s.effect)
   const eqBands = useMobileStore((s) => s.eqBands)
   const favorites = useMobileStore((s) => s.favorites)
+  const offlineKeys = useMobileStore((s) => s.offlineKeys)
+  const downloadingKeys = useMobileStore((s) => s.downloadingKeys)
+  const downloadTrackOffline = useMobileStore((s) => s.downloadTrackOffline)
+  const removeOfflineTrack = useMobileStore((s) => s.removeOfflineTrack)
   const lyrics = useMobileStore((s) => s.lyrics)
   const lyricsLoading = useMobileStore((s) => s.lyricsLoading)
   const lyricOffset = useMobileStore((s) => s.lyricOffset)
@@ -137,6 +142,25 @@ export function NowPlayingSheet(): React.JSX.Element {
               )}
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (offlineKeys[currentTrack.key]) void removeOfflineTrack(currentTrack.key)
+                  else void downloadTrackOffline(currentTrack)
+                }}
+                className={`flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.07] ${
+                  offlineKeys[currentTrack.key] ? 'text-emerald-400' : 'text-zinc-300'
+                }`}
+                aria-label={t.offlineTab}
+              >
+                {downloadingKeys[currentTrack.key] ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-violet-300" />
+                ) : offlineKeys[currentTrack.key] ? (
+                  <Check className="h-5 w-5" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setDrawer('playlist')}
