@@ -1,0 +1,141 @@
+import type { DiscoverSource, LyricsResult, MixPlaylist, TrackItem } from '../types'
+
+export const CLOUD_API_BASE = 'https://2-26-80-220.sslip.io'
+
+export async function fetchCloudHealth(): Promise<{ online: boolean; latencyMs: number | null; version?: string }> {
+  const started = performance.now()
+  try {
+    const res = await fetch(`${CLOUD_API_BASE}/api/cloud/health`)
+    if (!res.ok) return { online: false, latencyMs: null }
+    const data = (await res.json()) as { version?: string }
+    return {
+      online: true,
+      latencyMs: Math.round(performance.now() - started),
+      version: data.version
+    }
+  } catch {
+    return { online: false, latencyMs: null }
+  }
+}
+
+export async function searchTracks(query: string, source: DiscoverSource): Promise<TrackItem[]> {
+  const q = query.trim()
+  if (q.length < 2) return []
+  const url = `${CLOUD_API_BASE}/api/discover/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&limit=24`
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Не удалось выполнить поиск')
+  const data = (await res.json()) as { tracks?: TrackItem[] }
+  return data.tracks ?? []
+}
+
+export async function fetchCharts(region: 'ru' | 'global'): Promise<TrackItem[]> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/discover/charts?region=${region}&limit=30`)
+  if (!res.ok) throw new Error('Не удалось загрузить чарт')
+  const data = (await res.json()) as { tracks?: TrackItem[] }
+  return data.tracks ?? []
+}
+
+export async function fetchWave(mood = 'personal', forceRefresh = false): Promise<{ tracks: TrackItem[]; basedOn: string[] }> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/discover/recommendations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mood,
+      limit: 24,
+      force_refresh: forceRefresh,
+      seeds: [],
+      disliked_keys: [],
+      disliked_artists: []
+    })
+  })
+  if (!res.ok) throw new Error('Не удалось загрузить волну')
+  const data = (await res.json()) as { tracks?: TrackItem[]; based_on?: string[] }
+  return { tracks: data.tracks ?? [], basedOn: data.based_on ?? [] }
+}
+
+export async function fetchMixes(force = false): Promise<MixPlaylist[]> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/discover/mixes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      force,
+      top_artists: [],
+      seeds: [],
+      disliked_keys: [],
+      disliked_artists: []
+    })
+  })
+  if (!res.ok) throw new Error('Не удалось загрузить миксы')
+  const data = (await res.json()) as { playlists?: MixPlaylist[] }
+  return data.playlists ?? []
+}
+
+export async function refreshMix(pl: MixPlaylist, excludeKeys: string[]): Promise<MixPlaylist | null> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/discover/refresh-mix`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mix_id: pl.id,
+      title: pl.title,
+      tag: pl.tag ?? 'Микс',
+      kind: pl.kind ?? 'mood',
+      exclude_keys: excludeKeys,
+      disliked_keys: [],
+      disliked_artists: []
+    })
+  })
+  if (!res.ok) throw new Error('Не удалось обновить микс')
+  const data = (await res.json()) as { playlist?: MixPlaylist }
+  return data.playlist ?? null
+}
+
+export async function resolveStream(
+  track: TrackItem,
+  forceRefresh = false
+): Promise<{ url: string; duration: number; isPreview: boolean }> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/discover/resolve-stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: track.title,
+      artist: track.artist,
+      source_url: track.download_url ?? null,
+      ym_id: track.ym_id ?? null,
+      force_refresh: forceRefresh
+    })
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string }
+    throw new Error(err.detail || 'Аудиопоток недоступен')
+  }
+  const data = (await res.json()) as {
+    stream_url: string
+    duration?: number
+    is_preview?: boolean
+  }
+  return {
+    url: `${CLOUD_API_BASE}${data.stream_url}`,
+    duration: Number(data.duration || 0),
+    isPreview: Boolean(data.is_preview)
+  }
+}
+
+export async function fetchLyrics(track: TrackItem): Promise<LyricsResult> {
+  const res = await fetch(`${CLOUD_API_BASE}/api/lyrics/find`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: track.title,
+      artist: track.artist,
+      album: track.album || '',
+      duration: track.duration || 0
+    })
+  })
+  if (!res.ok) return { found: false, synced: false, lines: [], message: 'Текст не найден' }
+  return (await res.json()) as LyricsResult
+}
+
+export function formatTime(sec: number): string {
+  const n = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0))
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`
+}

@@ -1,0 +1,203 @@
+import type { TrackItem } from '../types'
+
+const EQ_FREQS = [60, 230, 910, 3600, 14000]
+
+export interface EngineCallbacks {
+  onTimeUpdate: (time: number) => void
+  onDurationChange: (duration: number) => void
+  onPlayStateChange: (playing: boolean) => void
+  onEnded: () => void
+  onError: (msg: string) => void
+  onNext?: () => void
+  onPrev?: () => void
+}
+
+class MobileAudioEngine {
+  private audio: HTMLAudioElement
+  private ctx: AudioContext | null = null
+  private eqFilters: BiquadFilterNode[] = []
+  private dryGain: GainNode | null = null
+  private wetGain: GainNode | null = null
+  private speed = 1.0
+  private reverb = 0
+  private eqBands = [0, 0, 0, 0, 0]
+  private callbacks: EngineCallbacks | null = null
+
+  constructor() {
+    this.audio = new Audio()
+    this.audio.crossOrigin = 'anonymous'
+    this.audio.preload = 'auto'
+    ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
+
+    this.audio.addEventListener('timeupdate', () => {
+      this.callbacks?.onTimeUpdate(this.audio.currentTime || 0)
+    })
+    this.audio.addEventListener('durationchange', () => {
+      if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+        this.callbacks?.onDurationChange(this.audio.duration)
+      }
+    })
+    this.audio.addEventListener('play', () => this.callbacks?.onPlayStateChange(true))
+    this.audio.addEventListener('pause', () => this.callbacks?.onPlayStateChange(false))
+    this.audio.addEventListener('ended', () => this.callbacks?.onEnded())
+    this.audio.addEventListener('error', () => {
+      this.callbacks?.onError('Не удалось воспроизвести трек')
+    })
+  }
+
+  public bind(cb: EngineCallbacks): void {
+    this.callbacks = cb
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.setActionHandler('play', () => void this.play())
+        navigator.mediaSession.setActionHandler('pause', () => this.pause())
+        navigator.mediaSession.setActionHandler('previoustrack', () => this.callbacks?.onPrev?.())
+        navigator.mediaSession.setActionHandler('nexttrack', () => this.callbacks?.onNext?.())
+        navigator.mediaSession.setActionHandler('seekto', (details) => {
+          if (typeof details.seekTime === 'number') this.seek(details.seekTime)
+        })
+      } catch {
+        // Ignore unsupported handlers
+      }
+    }
+  }
+
+  private ensureDsp(): void {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {})
+      }
+      return
+    }
+    try {
+      const AC =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AC) return
+      const ctx = new AC()
+      const src = ctx.createMediaElementSource(this.audio)
+
+      const filters = EQ_FREQS.map((freq, idx) => {
+        const f = ctx.createBiquadFilter()
+        f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking'
+        f.frequency.value = freq
+        f.Q.value = idx === 0 || idx === EQ_FREQS.length - 1 ? 0.8 : 1.1
+        f.gain.value = this.eqBands[idx] ?? 0
+        return f
+      })
+
+      let node: AudioNode = src
+      for (const f of filters) {
+        node.connect(f)
+        node = f
+      }
+
+      const convolver = ctx.createConvolver()
+      const len = Math.floor(ctx.sampleRate * 2.8)
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate)
+      for (let ch = 0; ch < 2; ch++) {
+        const data = buf.getChannelData(ch)
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.7)
+        }
+      }
+      convolver.buffer = buf
+
+      const dryGain = ctx.createGain()
+      const wetGain = ctx.createGain()
+      node.connect(dryGain)
+      dryGain.connect(ctx.destination)
+      node.connect(convolver)
+      convolver.connect(wetGain)
+      wetGain.connect(ctx.destination)
+
+      this.ctx = ctx
+      this.eqFilters = filters
+      this.dryGain = dryGain
+      this.wetGain = wetGain
+      this.applyReverb()
+    } catch {
+      // Fallback to direct HTMLAudio output
+    }
+  }
+
+  private applyReverb(): void {
+    if (!this.ctx || !this.dryGain || !this.wetGain) return
+    const clamped = Math.max(0, Math.min(80, this.reverb))
+    const wet = Math.min(0.85, (clamped / 100) * 1.15)
+    const dry = 1 - wet * 0.35
+    const now = this.ctx.currentTime
+    try {
+      this.dryGain.gain.setTargetAtTime(dry, now, 0.04)
+      this.wetGain.gain.setTargetAtTime(wet, now, 0.04)
+    } catch {
+      this.dryGain.gain.value = dry
+      this.wetGain.gain.value = wet
+    }
+  }
+
+  public updateMetadata(track: TrackItem): void {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: track.album || 'Soundlex',
+        artwork: track.cover_url
+          ? [{ src: track.cover_url, sizes: '512x512', type: 'image/jpeg' }]
+          : []
+      })
+    } catch {
+      // Ignore
+    }
+  }
+
+  public async loadAndPlay(url: string, track: TrackItem): Promise<void> {
+    this.ensureDsp()
+    this.audio.src = url
+    this.audio.load()
+    ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
+    this.audio.playbackRate = this.speed
+    this.applyReverb()
+    this.updateMetadata(track)
+    await this.audio.play()
+  }
+
+  public async play(): Promise<void> {
+    this.ensureDsp()
+    await this.audio.play().catch(() => {})
+  }
+
+  public pause(): void {
+    this.audio.pause()
+  }
+
+  public seek(sec: number): void {
+    if (!Number.isFinite(sec)) return
+    const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : sec
+    this.audio.currentTime = Math.max(0, Math.min(dur, sec))
+  }
+
+  public setEffect(speed: number, reverb: number): void {
+    this.speed = Math.max(0.7, Math.min(1.4, speed))
+    this.reverb = Math.max(0, Math.min(80, reverb))
+    ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
+    this.audio.playbackRate = this.speed
+    this.applyReverb()
+  }
+
+  public setEqBand(index: number, gainDb: number): void {
+    const clamped = Math.max(-10, Math.min(10, gainDb))
+    this.eqBands[index] = clamped
+    const f = this.eqFilters[index]
+    if (f && this.ctx) {
+      f.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03)
+    }
+  }
+
+  public getSpeed(): number {
+    return this.speed
+  }
+}
+
+export const mobileAudio = new MobileAudioEngine()

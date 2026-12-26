@@ -1,0 +1,16 @@
+{
+  "name": "Soundlex",
+  "short_name": "Soundlex",
+  "description": "Музыкальный плеер Soundlex с Slowed + Reverb, EQ и комнатами Cloud DE",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090f",
+  "theme_color": "#08090f",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
