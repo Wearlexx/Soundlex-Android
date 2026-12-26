@@ -72,7 +72,12 @@ export const I18N = {
     syncing: 'Синхронизация…',
     syncedAt: 'Синхронизировано',
     pcLibraryTab: 'С ПК',
-    emptyPcLibrary: 'Войдите в свой аккаунт Soundlex и нажмите «Синхр. с телефоном» на ПК — все треки с компьютера появятся здесь.'
+    emptyPcLibrary: 'Войдите в свой аккаунт Soundlex и нажмите «Синхр. с телефоном» на ПК — все треки с компьютера появятся здесь.',
+    recommendationsTab: 'Рекомендации',
+    playlistsAndMixes: 'Плейлисты и миксы для вас',
+    playlistsAndMixesSub: 'Подборки по вашей библиотеке и настроению',
+    minShort: 'мин',
+    hrShort: 'ч'
   },
   en: {
     noVpn: 'No VPN',
@@ -145,6 +150,11 @@ export const I18N = {
     syncing: 'Syncing…',
     syncedAt: 'Synced',
     pcLibraryTab: 'From PC',
-    emptyPcLibrary: 'Sign in to your Soundlex account and click Sync with phone on PC — your desktop library will appear here.'
+    emptyPcLibrary: 'Sign in to your Soundlex account and click Sync with phone on PC — your desktop library will appear here.',
+    recommendationsTab: 'Recommendations',
+    playlistsAndMixes: 'Playlists & mixes for you',
+    playlistsAndMixesSub: 'Collections tailored to your library & mood',
+    minShort: 'min',
+    hrShort: 'h'
   }
 } as const
