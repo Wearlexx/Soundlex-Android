@@ -35,8 +35,26 @@ export interface LyricsResult {
   found: boolean
   synced: boolean
   lines: LyricLine[]
+  plain_lyrics?: string | null
   source?: string
+  lrclib_id?: number | null
+  matched_title?: string | null
+  matched_artist?: string | null
   message?: string
+}
+
+export interface UserPlaylist {
+  id: string
+  name: string
+  createdAt: string
+  tracks: TrackItem[]
+}
+
+export interface CloudSyncPayload {
+  updated_at: string
+  favorites: TrackItem[]
+  playlists: UserPlaylist[]
+  seeds: Array<[string, string]>
 }
 
 export interface AudioEffect {

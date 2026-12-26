@@ -54,7 +54,23 @@ export const I18N = {
     reset: 'Сброс',
     searchingLyrics: 'Ищем текст песни…',
     lyricsNotFound: 'Текст песни не найден',
-    moodPersonal: 'Для тебя'
+    moodPersonal: 'Для тебя',
+    playlistsTab: 'Плейлисты',
+    createPlaylist: 'Новый плейлист',
+    playlistNamePlaceholder: 'Название плейлиста…',
+    createBtn: 'Создать',
+    addToPlaylist: 'В плейлист',
+    emptyPlaylists: 'Создай свой первый плейлист — он синхронизируется с ПК',
+    emptyPlaylistTracks: 'В плейлисте пока нет треков',
+    pullToRefresh: 'Потяните для обновления',
+    releaseToRefresh: 'Отпустите для обновления',
+    refreshing: 'Обновляем ленту…',
+    suggestedForYou: 'Рекомендуем послушать',
+    quickGenres: 'Популярные запросы',
+    otherLyrics: 'Другой вариант',
+    syncNow: 'Синхронизировать с ПК',
+    syncing: 'Синхронизация…',
+    syncedAt: 'Синхронизировано'
   },
   en: {
     noVpn: 'No VPN',
@@ -109,6 +125,22 @@ export const I18N = {
     reset: 'Reset',
     searchingLyrics: 'Searching lyrics…',
     lyricsNotFound: 'Lyrics not found',
-    moodPersonal: 'For you'
+    moodPersonal: 'For you',
+    playlistsTab: 'Playlists',
+    createPlaylist: 'New playlist',
+    playlistNamePlaceholder: 'Playlist name…',
+    createBtn: 'Create',
+    addToPlaylist: 'Add to playlist',
+    emptyPlaylists: 'Create your first playlist — it syncs with PC',
+    emptyPlaylistTracks: 'No tracks in this playlist yet',
+    pullToRefresh: 'Pull to refresh',
+    releaseToRefresh: 'Release to refresh',
+    refreshing: 'Refreshing feed…',
+    suggestedForYou: 'Suggested for you',
+    quickGenres: 'Popular searches',
+    otherLyrics: 'Other version',
+    syncNow: 'Sync with PC',
+    syncing: 'Syncing…',
+    syncedAt: 'Synced'
   }
 } as const

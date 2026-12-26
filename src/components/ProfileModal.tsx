@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, LogOut, Send, User, Users, X } from 'lucide-react'
+import { Loader2, LogOut, RefreshCw, Send, User, Users, X } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
 import { isUserOnline } from '../services/supabase'
 import { useMobileStore } from '../store/useMobileStore'
+import { I18N } from '../i18n'
 
 export function ProfileModal({
   open,
@@ -13,6 +14,12 @@ export function ProfileModal({
   onClose: () => void
 }): React.JSX.Element {
   const lang = useMobileStore((s) => s.lang)
+  const t = I18N[lang]
+  const syncingCloud = useMobileStore((s) => s.syncingCloud)
+  const lastSyncedAt = useMobileStore((s) => s.lastSyncedAt)
+  const syncWithCloud = useMobileStore((s) => s.syncWithCloud)
+  const loadWave = useMobileStore((s) => s.loadWave)
+  const loadMixes = useMobileStore((s) => s.loadMixes)
   const profile = useAuthStore((s) => s.profile)
   const friends = useAuthStore((s) => s.friends)
   const loading = useAuthStore((s) => s.loading)
@@ -145,6 +152,28 @@ export function ProfileModal({
                     </div>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  disabled={syncingCloud}
+                  onClick={() => {
+                    void syncWithCloud('merge').then((ok) => {
+                      if (ok) {
+                        void loadWave(undefined, true)
+                        void loadMixes(true)
+                      }
+                    })
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-violet-400/35 bg-violet-500/15 py-3 text-xs font-semibold text-violet-100 disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-4 w-4 ${syncingCloud ? 'animate-spin' : ''}`} />
+                  <span>
+                    {syncingCloud ? t.syncing : t.syncNow}
+                    {!syncingCloud && lastSyncedAt
+                      ? ` • ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : ''}
+                  </span>
+                </button>
 
                 <button
                   type="button"

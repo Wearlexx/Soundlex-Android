@@ -1,13 +1,16 @@
 import { create } from 'zustand'
 import type {
   AudioEffect,
+  CloudSyncPayload,
   DiscoverSource,
   EffectPreset,
   LyricsResult,
   MixPlaylist,
   MobileTab,
-  TrackItem
+  TrackItem,
+  UserPlaylist
 } from '../types'
+import { supabase } from '../services/supabase'
 import {
   fetchCharts,
   fetchCloudHealth,
@@ -26,7 +29,159 @@ import type { Lang } from '../i18n'
 const FAV_KEY = 'soundlex.mobile.favorites'
 const HIST_KEY = 'soundlex.mobile.history'
 const IMP_KEY = 'soundlex.mobile.imports'
+const PL_KEY = 'soundlex.mobile.playlists'
+const SEEDS_KEY = 'soundlex.mobile.seeds'
+const SYNC_AT_KEY = 'soundlex.mobile.lastSyncedAt'
 const LANG_KEY = 'soundlex.lang'
+
+const MAX_SYNC_FAV = 80
+const MAX_SYNC_PLAYLISTS = 15
+const MAX_SYNC_PLAYLIST_TRACKS = 40
+const MAX_SYNC_SEEDS = 6
+
+let pushSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+function compactTrack(t: TrackItem): TrackItem {
+  return {
+    key: String(t.key || `${t.source || 'url'}:${t.artist}:${t.title}`),
+    title: String(t.title || '').slice(0, 140),
+    artist: String(t.artist || '').slice(0, 120),
+    album: String(t.album || '').slice(0, 100),
+    duration: Number(t.duration || 0),
+    cover_url: t.cover_url ? String(t.cover_url).slice(0, 400) : null,
+    download_url: t.download_url ? String(t.download_url).slice(0, 400) : null,
+    source: String(t.source || 'url'),
+    ym_id: t.ym_id ? String(t.ym_id) : null
+  }
+}
+
+function loadPlaylists(): UserPlaylist[] {
+  try {
+    const raw = localStorage.getItem(PL_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function savePlaylists(items: UserPlaylist[]): void {
+  try {
+    localStorage.setItem(PL_KEY, JSON.stringify(items))
+  } catch {
+    // Ignore
+  }
+}
+
+function loadSeeds(): Array<[string, string]> {
+  try {
+    const raw = localStorage.getItem(SEEDS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveSeeds(items: Array<[string, string]>): void {
+  try {
+    localStorage.setItem(SEEDS_KEY, JSON.stringify(items.slice(0, MAX_SYNC_SEEDS)))
+  } catch {
+    // Ignore
+  }
+}
+
+function readLastSyncedAt(): string | null {
+  try {
+    return localStorage.getItem(SYNC_AT_KEY)
+  } catch {
+    return null
+  }
+}
+
+function deriveTaste(
+  syncedSeeds: Array<[string, string]>,
+  favorites: TrackItem[],
+  history: TrackItem[]
+): { seeds: Array<[string, string]>; topArtists: string[] } {
+  const seenSeed = new Set<string>()
+  const seeds: Array<[string, string]> = []
+  const pushSeed = (artist: string, title: string): void => {
+    const a = (artist || '').trim()
+    const ti = (title || '').trim()
+    if (!a || !ti || seeds.length >= MAX_SYNC_SEEDS) return
+    const k = `${a.toLowerCase()}::${ti.toLowerCase()}`
+    if (seenSeed.has(k)) return
+    seenSeed.add(k)
+    seeds.push([a, ti])
+  }
+  for (const s of syncedSeeds) {
+    if (Array.isArray(s) && s.length >= 2) pushSeed(s[0], s[1])
+  }
+  for (const f of favorites) pushSeed(f.artist, f.title)
+  for (const h of history) pushSeed(h.artist, h.title)
+
+  const counts = new Map<string, number>()
+  for (const t of [...favorites, ...history]) {
+    const a = (t.artist || '').trim()
+    if (!a || a.toLowerCase() === 'unknown artist') continue
+    counts.set(a, (counts.get(a) ?? 0) + 1)
+  }
+  const topArtists = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([a]) => a)
+
+  return { seeds, topArtists }
+}
+
+function mergeTracksByKey(primary: TrackItem[], secondary: TrackItem[], max: number): TrackItem[] {
+  const seen = new Set<string>()
+  const out: TrackItem[] = []
+  for (const t of [...primary, ...secondary]) {
+    if (!t || !t.title) continue
+    const ct = compactTrack(t)
+    if (seen.has(ct.key)) continue
+    seen.add(ct.key)
+    out.push(ct)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+function mergePlaylists(local: UserPlaylist[], cloud: UserPlaylist[]): UserPlaylist[] {
+  const byKey = new Map<string, UserPlaylist>()
+  const normName = (name: string): string => (name || '').trim().toLowerCase()
+
+  for (const pl of cloud) {
+    if (!pl || !pl.name) continue
+    const k = normName(pl.name) || pl.id
+    byKey.set(k, {
+      id: pl.id || `pl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: pl.name.trim(),
+      createdAt: pl.createdAt || new Date().toISOString(),
+      tracks: mergeTracksByKey(pl.tracks ?? [], [], MAX_SYNC_PLAYLIST_TRACKS)
+    })
+  }
+  for (const pl of local) {
+    if (!pl || !pl.name) continue
+    const k = normName(pl.name) || pl.id
+    const existing = byKey.get(k)
+    if (existing) {
+      existing.tracks = mergeTracksByKey(pl.tracks ?? [], existing.tracks, MAX_SYNC_PLAYLIST_TRACKS)
+    } else {
+      byKey.set(k, {
+        id: pl.id,
+        name: pl.name.trim(),
+        createdAt: pl.createdAt || new Date().toISOString(),
+        tracks: mergeTracksByKey(pl.tracks ?? [], [], MAX_SYNC_PLAYLIST_TRACKS)
+      })
+    }
+  }
+  return Array.from(byKey.values()).slice(0, MAX_SYNC_PLAYLISTS)
+}
 
 export interface ImportedPlaylist {
   id: string
@@ -97,6 +252,11 @@ interface MobileState {
   importedPlaylists: ImportedPlaylist[]
   importingUrl: boolean
 
+  playlists: UserPlaylist[]
+  syncedSeeds: Array<[string, string]>
+  syncingCloud: boolean
+  lastSyncedAt: string | null
+
   waveMood: string
   waveTracks: TrackItem[]
   waveBasedOn: string[]
@@ -135,6 +295,8 @@ interface MobileState {
   eqBands: number[]
   lyrics: LyricsResult | null
   lyricsLoading: boolean
+  lyricOffset: number
+  lyricExcludeIds: number[]
   nowPlayingOpen: boolean
 
   setLang: (lang: Lang) => void
@@ -142,6 +304,14 @@ interface MobileState {
   clearHistory: () => void
   importFromUrl: (url: string) => Promise<boolean>
   deleteImportedPlaylist: (id: string) => void
+  createPlaylist: (name: string) => UserPlaylist | null
+  deletePlaylist: (id: string) => void
+  addTrackToPlaylist: (playlistId: string, track: TrackItem) => void
+  removeTrackFromPlaylist: (playlistId: string, trackKey: string) => void
+  syncWithCloud: (mode?: 'merge' | 'push') => Promise<boolean>
+  adjustLyricOffset: (delta: number) => void
+  resetLyricOffset: () => void
+  tryNextLyricsVariant: () => Promise<void>
   setTab: (tab: MobileTab) => void
   setNowPlayingOpen: (open: boolean) => void
   setOpenMix: (pl: MixPlaylist | null) => void
@@ -179,6 +349,11 @@ export const useMobileStore = create<MobileState>((set, get) => ({
 
   importedPlaylists: loadImports(),
   importingUrl: false,
+
+  playlists: loadPlaylists(),
+  syncedSeeds: loadSeeds(),
+  syncingCloud: false,
+  lastSyncedAt: readLastSyncedAt(),
 
   waveMood: 'personal',
   waveTracks: [],
@@ -218,6 +393,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   eqBands: [0, 0, 0, 0, 0],
   lyrics: null,
   lyricsLoading: false,
+  lyricOffset: 0,
+  lyricExcludeIds: [],
   nowPlayingOpen: false,
 
   setLang: (lang) => {
@@ -266,6 +443,201 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     saveImports(updated)
     set({ importedPlaylists: updated })
   },
+
+  createPlaylist: (name) => {
+    const clean = name.trim().slice(0, 60)
+    if (!clean) return null
+    const pl: UserPlaylist = {
+      id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      createdAt: new Date().toISOString(),
+      tracks: []
+    }
+    const updated = [pl, ...get().playlists]
+    savePlaylists(updated)
+    set({ playlists: updated })
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+    return pl
+  },
+
+  deletePlaylist: (id) => {
+    const updated = get().playlists.filter((p) => p.id !== id)
+    savePlaylists(updated)
+    set((s) => ({
+      playlists: updated,
+      openMix: s.openMix && s.openMix.id === id ? null : s.openMix
+    }))
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+  },
+
+  addTrackToPlaylist: (playlistId, track) => {
+    const ct = compactTrack(track)
+    const updated = get().playlists.map((pl) => {
+      if (pl.id !== playlistId) return pl
+      if (pl.tracks.some((t) => t.key === ct.key)) return pl
+      return { ...pl, tracks: [ct, ...pl.tracks].slice(0, MAX_SYNC_PLAYLIST_TRACKS) }
+    })
+    savePlaylists(updated)
+    set((s) => {
+      const target = updated.find((p) => p.id === playlistId)
+      return {
+        playlists: updated,
+        openMix:
+          s.openMix && s.openMix.id === playlistId && target
+            ? {
+                ...s.openMix,
+                tracks: target.tracks,
+                track_count: target.tracks.length,
+                covers: target.tracks.map((x) => x.cover_url || '').filter(Boolean).slice(0, 4)
+              }
+            : s.openMix
+      }
+    })
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+  },
+
+  removeTrackFromPlaylist: (playlistId, trackKey) => {
+    const updated = get().playlists.map((pl) => {
+      if (pl.id !== playlistId) return pl
+      return { ...pl, tracks: pl.tracks.filter((t) => t.key !== trackKey) }
+    })
+    savePlaylists(updated)
+    set((s) => {
+      const target = updated.find((p) => p.id === playlistId)
+      return {
+        playlists: updated,
+        openMix:
+          s.openMix && s.openMix.id === playlistId && target
+            ? {
+                ...s.openMix,
+                tracks: target.tracks,
+                track_count: target.tracks.length,
+                covers: target.tracks.map((x) => x.cover_url || '').filter(Boolean).slice(0, 4)
+              }
+            : s.openMix
+      }
+    })
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+  },
+
+  syncWithCloud: async (mode = 'merge') => {
+    try {
+      const { data: sessData } = await supabase.auth.getSession()
+      if (!sessData.session?.user) return false
+
+      set({ syncingCloud: true })
+      const { data: userRes, error: userErr } = await supabase.auth.getUser()
+      if (userErr || !userRes.user) {
+        set({ syncingCloud: false })
+        return false
+      }
+
+      const remote = (userRes.user.user_metadata?.soundlex_sync ?? null) as Partial<CloudSyncPayload> | null
+      const state = get()
+
+      let nextFavs = state.favorites.slice(0, MAX_SYNC_FAV).map(compactTrack)
+      let nextPlaylists = state.playlists.slice(0, MAX_SYNC_PLAYLISTS).map((p) => ({
+        ...p,
+        tracks: (p.tracks ?? []).slice(0, MAX_SYNC_PLAYLIST_TRACKS).map(compactTrack)
+      }))
+      let nextSeeds = state.syncedSeeds
+
+      if (mode === 'merge' && remote) {
+        nextFavs = mergeTracksByKey(
+          state.favorites,
+          Array.isArray(remote.favorites) ? remote.favorites : [],
+          MAX_SYNC_FAV
+        )
+        nextPlaylists = mergePlaylists(
+          state.playlists,
+          Array.isArray(remote.playlists) ? remote.playlists : []
+        )
+        const remoteSeeds = Array.isArray(remote.seeds) ? remote.seeds : []
+        const seenSeed = new Set<string>()
+        const mergedSeeds: Array<[string, string]> = []
+        for (const s of [...remoteSeeds, ...state.syncedSeeds]) {
+          if (!Array.isArray(s) || s.length < 2) continue
+          const a = String(s[0] || '').trim()
+          const ti = String(s[1] || '').trim()
+          if (!a || !ti) continue
+          const k = `${a.toLowerCase()}::${ti.toLowerCase()}`
+          if (seenSeed.has(k)) continue
+          seenSeed.add(k)
+          mergedSeeds.push([a, ti])
+          if (mergedSeeds.length >= MAX_SYNC_SEEDS) break
+        }
+        nextSeeds = mergedSeeds
+
+        saveList(FAV_KEY, nextFavs)
+        savePlaylists(nextPlaylists)
+        saveSeeds(nextSeeds)
+        set({ favorites: nextFavs, playlists: nextPlaylists, syncedSeeds: nextSeeds })
+      }
+
+      const derived = deriveTaste(nextSeeds, nextFavs, state.history)
+      const payload: CloudSyncPayload = {
+        updated_at: new Date().toISOString(),
+        favorites: nextFavs,
+        playlists: nextPlaylists,
+        seeds: derived.seeds
+      }
+
+      const { error: updErr } = await supabase.auth.updateUser({
+        data: { soundlex_sync: payload }
+      })
+      if (updErr) {
+        set({ syncingCloud: false })
+        return false
+      }
+
+      try {
+        localStorage.setItem(SYNC_AT_KEY, payload.updated_at)
+      } catch {
+        // Ignore
+      }
+      set({ syncingCloud: false, lastSyncedAt: payload.updated_at })
+      return true
+    } catch {
+      set({ syncingCloud: false })
+      return false
+    }
+  },
+
+  adjustLyricOffset: (delta) =>
+    set((s) => ({
+      lyricOffset: Math.round(Math.max(-15, Math.min(15, s.lyricOffset + delta)) * 10) / 10
+    })),
+
+  resetLyricOffset: () => set({ lyricOffset: 0 }),
+
+  tryNextLyricsVariant: async () => {
+    const cur = get().currentTrack
+    const prevId = get().lyrics?.lrclib_id
+    if (!cur) return
+    const nextExclude =
+      typeof prevId === 'number' && !get().lyricExcludeIds.includes(prevId)
+        ? [...get().lyricExcludeIds, prevId]
+        : get().lyricExcludeIds
+    set({ lyricExcludeIds: nextExclude, lyricsLoading: true })
+    try {
+      const res = await fetchLyrics(cur, {
+        duration: get().duration || cur.duration || 0,
+        excludeIds: nextExclude,
+        forceRefresh: true
+      })
+      if (get().currentTrack?.key === cur.key) {
+        set({ lyrics: res })
+      }
+    } finally {
+      if (get().currentTrack?.key === cur.key) {
+        set({ lyricsLoading: false })
+      }
+    }
+  },
   setTab: (tab) => set({ tab }),
   setNowPlayingOpen: (open) => set({ nowPlayingOpen: open }),
   setOpenMix: (pl) => set({ openMix: pl }),
@@ -298,7 +670,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const target = mood ?? get().waveMood
     set({ waveMood: target, waveLoading: true })
     try {
-      const data = await fetchWave(target, force)
+      const { seeds } = deriveTaste(get().syncedSeeds, get().favorites, get().history)
+      const data = await fetchWave(target, force, seeds)
       set({ waveTracks: data.tracks, waveBasedOn: data.basedOn })
     } catch {
       set({ error: 'Не удалось загрузить волну' })
@@ -310,7 +683,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   loadMixes: async (force = false) => {
     set({ mixesLoading: true })
     try {
-      const playlists = await fetchMixes(force)
+      const { seeds, topArtists } = deriveTaste(get().syncedSeeds, get().favorites, get().history)
+      const playlists = await fetchMixes(force, topArtists, seeds)
       set({ mixes: playlists })
     } catch {
       // Keep previous
@@ -402,7 +776,9 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       isLoadingStream: true,
       isPreview: false,
       error: null,
-      lyrics: null
+      lyrics: null,
+      lyricOffset: 0,
+      lyricExcludeIds: []
     })
 
     try {
@@ -527,9 +903,11 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const exists = get().favorites.some((f) => f.key === track.key)
     const next = exists
       ? get().favorites.filter((f) => f.key !== track.key)
-      : [track, ...get().favorites]
+      : [compactTrack(track), ...get().favorites]
     saveList(FAV_KEY, next)
     set({ favorites: next })
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
   },
 
   loadLyricsForCurrent: async () => {
@@ -537,7 +915,10 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (!cur) return
     set({ lyricsLoading: true })
     try {
-      const res = await fetchLyrics(cur)
+      const res = await fetchLyrics(cur, {
+        duration: get().duration || cur.duration || 0,
+        excludeIds: get().lyricExcludeIds
+      })
       if (get().currentTrack?.key === cur.key) {
         set({ lyrics: res })
       }

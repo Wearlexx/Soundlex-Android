@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
+  Check,
   Disc3,
   ExternalLink,
   Flame,
@@ -9,9 +10,11 @@ import {
   Home,
   Library,
   Link2,
+  ListMusic,
   Loader2,
   Pause,
   Play,
+  Plus,
   Radio,
   RefreshCw,
   Search,
@@ -49,14 +52,29 @@ const MOOD_LABELS: Record<string, string> = {
   chill: 'Chill'
 }
 
+const QUICK_SEARCH_CHIPS = [
+  'Phonk',
+  'Slowed',
+  'Lo-Fi',
+  'Miyagi',
+  'The Weeknd',
+  'Instasamka',
+  'Billie Eilish',
+  'Synthwave'
+]
+
 function TrackRow({
   track,
   list,
-  rank
+  rank,
+  onAddToPlaylist,
+  onRemoveFromPlaylist
 }: {
   track: TrackItem
   list: TrackItem[]
   rank?: number
+  onAddToPlaylist?: (track: TrackItem) => void
+  onRemoveFromPlaylist?: (trackKey: string) => void
 }): React.JSX.Element {
   const currentTrack = useMobileStore((s) => s.currentTrack)
   const isPlaying = useMobileStore((s) => s.isPlaying)
@@ -118,6 +136,26 @@ function TrackRow({
         </div>
       </button>
 
+      {onAddToPlaylist && (
+        <button
+          type="button"
+          onClick={() => onAddToPlaylist(track)}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-white/10 active:text-white"
+          aria-label="Add to playlist"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      )}
+      {onRemoveFromPlaylist && (
+        <button
+          type="button"
+          onClick={() => onRemoveFromPlaylist(track.key)}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-rose-500/15 active:text-rose-300"
+          aria-label="Remove"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      )}
       <button
         type="button"
         onClick={() => toggleFavorite(track)}
@@ -157,6 +195,7 @@ export function App(): React.JSX.Element {
   const searching = useMobileStore((s) => s.searching)
   const favorites = useMobileStore((s) => s.favorites)
   const history = useMobileStore((s) => s.history)
+  const playlists = useMobileStore((s) => s.playlists)
   const importedPlaylists = useMobileStore((s) => s.importedPlaylists)
   const importingUrl = useMobileStore((s) => s.importingUrl)
   const currentTrack = useMobileStore((s) => s.currentTrack)
@@ -171,6 +210,7 @@ export function App(): React.JSX.Element {
   const setNowPlayingOpen = useMobileStore((s) => s.setNowPlayingOpen)
   const setOpenMix = useMobileStore((s) => s.setOpenMix)
   const loadWave = useMobileStore((s) => s.loadWave)
+  const loadMixes = useMobileStore((s) => s.loadMixes)
   const refreshSingleMix = useMobileStore((s) => s.refreshSingleMix)
   const loadCharts = useMobileStore((s) => s.loadCharts)
   const setSearchQuery = useMobileStore((s) => s.setSearchQuery)
@@ -178,12 +218,19 @@ export function App(): React.JSX.Element {
   const runSearch = useMobileStore((s) => s.runSearch)
   const importFromUrl = useMobileStore((s) => s.importFromUrl)
   const deleteImportedPlaylist = useMobileStore((s) => s.deleteImportedPlaylist)
+  const createPlaylist = useMobileStore((s) => s.createPlaylist)
+  const deletePlaylist = useMobileStore((s) => s.deletePlaylist)
+  const addTrackToPlaylist = useMobileStore((s) => s.addTrackToPlaylist)
+  const removeTrackFromPlaylist = useMobileStore((s) => s.removeTrackFromPlaylist)
   const playTrack = useMobileStore((s) => s.playTrack)
   const togglePlay = useMobileStore((s) => s.togglePlay)
   const nextTrack = useMobileStore((s) => s.nextTrack)
   const clearError = useMobileStore((s) => s.clearError)
 
-  const [libMode, setLibMode] = useState<'fav' | 'hist' | 'import'>('fav')
+  const [libMode, setLibMode] = useState<'fav' | 'playlists' | 'hist' | 'import'>('fav')
+  const [newPlaylistName, setNewPlaylistName] = useState('')
+  const [pickerTrack, setPickerTrack] = useState<TrackItem | null>(null)
+  const [pickerNewName, setPickerNewName] = useState('')
   const [importInput, setImportInput] = useState('')
   const [roomInput, setRoomInput] = useState('')
   const [roomEmbedUrl, setRoomEmbedUrl] = useState<string | null>(null)
@@ -191,6 +238,63 @@ export function App(): React.JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const authProfile = useAuthStore((s) => s.profile)
   const initAuth = useAuthStore((s) => s.init)
+
+  const mainRef = useRef<HTMLElement | null>(null)
+  const pullStartYRef = useRef<number | null>(null)
+  const [pullY, setPullY] = useState(0)
+  const [pullRefreshing, setPullRefreshing] = useState(false)
+
+  const suggestedTracks = useMemo(() => {
+    const seen = new Set<string>()
+    const out: TrackItem[] = []
+    for (const tr of [...waveTracks, ...charts]) {
+      if (seen.has(tr.key)) continue
+      seen.add(tr.key)
+      out.push(tr)
+      if (out.length >= 15) break
+    }
+    return out
+  }, [waveTracks, charts])
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>): void => {
+    if (tab !== 'home' || openMix || pullRefreshing) {
+      pullStartYRef.current = null
+      return
+    }
+    const el = mainRef.current
+    if (!el || el.scrollTop > 0) {
+      pullStartYRef.current = null
+      return
+    }
+    pullStartYRef.current = e.touches[0]?.clientY ?? null
+  }
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLElement>): void => {
+    const startY = pullStartYRef.current
+    if (startY === null || pullRefreshing) return
+    const curY = e.touches[0]?.clientY ?? startY
+    const delta = curY - startY
+    if (delta > 0 && (mainRef.current?.scrollTop ?? 0) <= 0) {
+      setPullY(Math.min(88, Math.round(delta * 0.5)))
+    } else {
+      setPullY(0)
+    }
+  }
+
+  const handleTouchEnd = (): void => {
+    const released = pullY
+    pullStartYRef.current = null
+    if (released >= 58 && !pullRefreshing && tab === 'home' && !openMix) {
+      setPullRefreshing(true)
+      setPullY(52)
+      void Promise.allSettled([loadWave(waveMood, true), loadMixes(true), loadCharts(chartRegion)]).finally(() => {
+        setPullRefreshing(false)
+        setPullY(0)
+      })
+    } else {
+      setPullY(0)
+    }
+  }
 
   useEffect(() => {
     void init()
@@ -281,7 +385,30 @@ export function App(): React.JSX.Element {
       )}
 
       {/* Main Scroll Area */}
-      <main className="no-scrollbar flex-1 overflow-y-auto px-4 pb-40">
+      <main
+        ref={mainRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className="no-scrollbar flex-1 overflow-y-auto px-4 pb-40"
+      >
+        {tab === 'home' && !openMix && (pullY > 6 || pullRefreshing) && (
+          <div
+            className="flex items-center justify-center overflow-hidden transition-[height] duration-150"
+            style={{ height: pullRefreshing ? 44 : Math.min(54, pullY) }}
+          >
+            <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-[11px] font-semibold text-violet-100">
+              <RefreshCw className={`h-3.5 w-3.5 ${pullRefreshing ? 'animate-spin' : ''}`} />
+              <span>
+                {pullRefreshing
+                  ? t.refreshing
+                  : pullY >= 58
+                    ? t.releaseToRefresh
+                    : t.pullToRefresh}
+              </span>
+            </div>
+          </div>
+        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={`${tab}-${openMix?.id ?? 'main'}-${libMode}`}
@@ -301,7 +428,7 @@ export function App(): React.JSX.Element {
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>{t.back}</span>
                   </button>
-                  {!openMix.id.startsWith('imp-') && (
+                  {!openMix.id.startsWith('imp-') && !openMix.id.startsWith('pl-') && (
                     <button
                       type="button"
                       disabled={Boolean(refreshingMixIds[openMix.id])}
@@ -334,8 +461,22 @@ export function App(): React.JSX.Element {
 
                 <div className="space-y-1.5">
                   {openMix.tracks.map((tr, idx) => (
-                    <TrackRow key={tr.key} track={tr} list={openMix.tracks} rank={idx + 1} />
+                    <TrackRow
+                      key={tr.key}
+                      track={tr}
+                      list={openMix.tracks}
+                      rank={idx + 1}
+                      onAddToPlaylist={setPickerTrack}
+                      onRemoveFromPlaylist={
+                        openMix.id.startsWith('pl-')
+                          ? (k) => removeTrackFromPlaylist(openMix.id, k)
+                          : undefined
+                      }
+                    />
                   ))}
+                  {openMix.tracks.length === 0 && (
+                    <div className="py-10 text-center text-xs text-zinc-500">{t.emptyPlaylistTracks}</div>
+                  )}
                 </div>
               </div>
             ) : tab === 'home' ? (
@@ -473,7 +614,13 @@ export function App(): React.JSX.Element {
                   ) : (
                     <div className="space-y-1.5">
                       {charts.slice(0, 20).map((tr, i) => (
-                        <TrackRow key={tr.key} track={tr} list={charts} rank={i + 1} />
+                        <TrackRow
+                          key={tr.key}
+                          track={tr}
+                          list={charts}
+                          rank={i + 1}
+                          onAddToPlaylist={setPickerTrack}
+                        />
                       ))}
                     </div>
                   )}
@@ -509,25 +656,76 @@ export function App(): React.JSX.Element {
                     </button>
                   ))}
                 </div>
-                <div className="space-y-1.5">
-                  {searchResults.map((tr) => (
-                    <TrackRow key={tr.key} track={tr} list={searchResults} />
-                  ))}
-                  {!searching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                    <div className="py-10 text-center text-xs text-zinc-500">{t.nothingFound}</div>
-                  )}
-                </div>
+                {searchQuery.trim().length < 2 ? (
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-zinc-400">{t.quickGenres}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {QUICK_SEARCH_CHIPS.map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery(chip)
+                              void runSearch(chip, searchSource)
+                            }}
+                            className="rounded-full border border-white/12 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-zinc-200 active:scale-95"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                        <Sparkles className="h-4 w-4 text-violet-300" />
+                        <span>{t.suggestedForYou}</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {suggestedTracks.map((tr) => (
+                          <TrackRow
+                            key={tr.key}
+                            track={tr}
+                            list={suggestedTracks}
+                            onAddToPlaylist={setPickerTrack}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {searchResults.map((tr) => (
+                      <TrackRow
+                        key={tr.key}
+                        track={tr}
+                        list={searchResults}
+                        onAddToPlaylist={setPickerTrack}
+                      />
+                    ))}
+                    {!searching && searchResults.length === 0 && (
+                      <div className="py-10 text-center text-xs text-zinc-500">{t.nothingFound}</div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : tab === 'library' ? (
               <div className="space-y-4 pt-1">
                 <h1 className="text-xl font-bold">{t.libraryTitle}</h1>
-                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-white/[0.06] p-1 text-xs font-semibold">
+                <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white/[0.06] p-1 text-[10.5px] font-semibold">
                   <button
                     type="button"
                     onClick={() => setLibMode('fav')}
                     className={`rounded-xl py-2 ${libMode === 'fav' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
                   >
                     {t.favorites} ({favorites.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibMode('playlists')}
+                    className={`rounded-xl py-2 ${libMode === 'playlists' ? 'bg-white/[0.14] text-white' : 'text-zinc-400'}`}
+                  >
+                    {t.playlistsTab} ({playlists.length})
                   </button>
                   <button
                     type="button"
@@ -545,7 +743,80 @@ export function App(): React.JSX.Element {
                   </button>
                 </div>
 
-                {libMode === 'import' ? (
+                {libMode === 'playlists' ? (
+                  <div className="space-y-3">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newPlaylistName}
+                        onChange={(e) => setNewPlaylistName(e.target.value)}
+                        placeholder={t.playlistNamePlaceholder}
+                        className="min-w-0 flex-1 rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!newPlaylistName.trim()}
+                        onClick={() => {
+                          if (createPlaylist(newPlaylistName)) setNewPlaylistName('')
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl bg-gradient-to-r from-violet-400 to-emerald-400 px-4 py-2.5 text-xs font-bold text-black disabled:opacity-45"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>{t.createBtn}</span>
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {playlists.map((pl) => (
+                        <div
+                          key={pl.id}
+                          onClick={() =>
+                            setOpenMix({
+                              id: pl.id,
+                              title: pl.name,
+                              subtitle: `${pl.tracks.length} ${t.tracksShort}`,
+                              tag: t.playlistsTab,
+                              covers: pl.tracks.map((x) => x.cover_url || '').filter(Boolean).slice(0, 4),
+                              track_count: pl.tracks.length,
+                              total_duration: pl.tracks.reduce((a, b) => a + (b.duration || 0), 0),
+                              tracks: pl.tracks
+                            })
+                          }
+                          className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-2.5"
+                        >
+                          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-zinc-900">
+                            {pl.tracks[0]?.cover_url ? (
+                              <img src={pl.tracks[0].cover_url} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-violet-500/30 to-emerald-500/20">
+                                <ListMusic className="h-5 w-5 text-violet-200" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold">{pl.name}</div>
+                            <div className="text-xs text-zinc-400">
+                              {pl.tracks.length} {t.tracksShort}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              deletePlaylist(pl.id)
+                            }}
+                            aria-label={t.delete}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                      {playlists.length === 0 && (
+                        <div className="py-10 text-center text-xs text-zinc-500">{t.emptyPlaylists}</div>
+                      )}
+                    </div>
+                  </div>
+                ) : libMode === 'import' ? (
                   <div className="space-y-4">
                     <p className="text-xs leading-relaxed text-zinc-400">{t.importHint}</p>
                     <div className="flex flex-col gap-2">
@@ -628,6 +899,7 @@ export function App(): React.JSX.Element {
                         key={tr.key}
                         track={tr}
                         list={libMode === 'fav' ? favorites : history}
+                        onAddToPlaylist={setPickerTrack}
                       />
                     ))}
                     {(libMode === 'fav' ? favorites : history).length === 0 && (
@@ -781,6 +1053,103 @@ export function App(): React.JSX.Element {
       <NowPlayingSheet />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      {/* Add-to-Playlist Picker Sheet */}
+      <AnimatePresence>
+        {pickerTrack && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setPickerTrack(null)}
+              className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+              className="safe-bottom fixed right-0 bottom-0 left-0 z-[90] max-h-[70vh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#0e1019] px-5 pt-3 pb-7 shadow-2xl"
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white">{t.addToPlaylist}</div>
+                  <div className="truncate text-xs text-zinc-400">
+                    {pickerTrack.artist} — {pickerTrack.title}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerTrack(null)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-300"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mb-3 flex gap-2">
+                <input
+                  type="text"
+                  value={pickerNewName}
+                  onChange={(e) => setPickerNewName(e.target.value)}
+                  placeholder={t.playlistNamePlaceholder}
+                  className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!pickerNewName.trim()}
+                  onClick={() => {
+                    const created = createPlaylist(pickerNewName)
+                    if (created && pickerTrack) {
+                      addTrackToPlaylist(created.id, pickerTrack)
+                      setPickerNewName('')
+                      setPickerTrack(null)
+                    }
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-black disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t.createBtn}</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {playlists.map((pl) => {
+                  const exists = pl.tracks.some((tr) => tr.key === pickerTrack.key)
+                  return (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => {
+                        addTrackToPlaylist(pl.id, pickerTrack)
+                        setPickerTrack(null)
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2.5 text-left"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">{pl.name}</div>
+                        <div className="text-[10px] text-zinc-400">
+                          {pl.tracks.length} {t.tracksShort}
+                        </div>
+                      </div>
+                      {exists ? (
+                        <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+                      ) : (
+                        <Plus className="h-4 w-4 shrink-0 text-zinc-400" />
+                      )}
+                    </button>
+                  )
+                })}
+                {playlists.length === 0 && (
+                  <div className="py-6 text-center text-xs text-zinc-500">{t.emptyPlaylists}</div>
+                )}
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

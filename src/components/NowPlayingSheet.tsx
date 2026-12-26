@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Check,
   ChevronDown,
   Disc3,
   Heart,
   ListMusic,
+  ListPlus,
   Loader2,
   Mic2,
   Pause,
   Play,
+  Plus,
+  RefreshCw,
   Repeat,
   Repeat1,
   RotateCcw,
@@ -43,6 +47,8 @@ export function NowPlayingSheet(): React.JSX.Element {
   const favorites = useMobileStore((s) => s.favorites)
   const lyrics = useMobileStore((s) => s.lyrics)
   const lyricsLoading = useMobileStore((s) => s.lyricsLoading)
+  const lyricOffset = useMobileStore((s) => s.lyricOffset)
+  const playlists = useMobileStore((s) => s.playlists)
 
   const togglePlay = useMobileStore((s) => s.togglePlay)
   const seek = useMobileStore((s) => s.seek)
@@ -56,14 +62,26 @@ export function NowPlayingSheet(): React.JSX.Element {
   const resetEq = useMobileStore((s) => s.resetEq)
   const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
   const playTrack = useMobileStore((s) => s.playTrack)
+  const adjustLyricOffset = useMobileStore((s) => s.adjustLyricOffset)
+  const resetLyricOffset = useMobileStore((s) => s.resetLyricOffset)
+  const tryNextLyricsVariant = useMobileStore((s) => s.tryNextLyricsVariant)
+  const addTrackToPlaylist = useMobileStore((s) => s.addTrackToPlaylist)
+  const createPlaylist = useMobileStore((s) => s.createPlaylist)
 
-  const [drawer, setDrawer] = useState<'fx' | 'lyrics' | 'queue' | null>(null)
+  const [drawer, setDrawer] = useState<'fx' | 'lyrics' | 'queue' | 'playlist' | null>(null)
+  const [newPlName, setNewPlName] = useState('')
   const activeLineRef = useRef<HTMLDivElement | null>(null)
 
+  const effectiveTime = currentTime + lyricOffset
   const activeLyricIdx =
     lyrics?.synced && lyrics.lines.length > 0
-      ? lyrics.lines.reduce((acc, line, i) => (line.time <= currentTime ? i : acc), 0)
+      ? lyrics.lines.reduce((acc, line, i) => (line.time <= effectiveTime ? i : acc), 0)
       : -1
+
+  const plainLines =
+    lyrics?.found && !lyrics.synced && lyrics.plain_lyrics
+      ? lyrics.plain_lyrics.split(/\r?\n/).map((l) => l.trim())
+      : []
 
   useEffect(() => {
     if (drawer === 'lyrics' && activeLineRef.current) {
@@ -118,16 +136,26 @@ export function NowPlayingSheet(): React.JSX.Element {
                 <div className="text-[10px] font-semibold text-amber-300">{t.preview30s}</div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => toggleFavorite(currentTrack)}
-              className={`flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.07] ${
-                isFav ? 'text-rose-400' : 'text-zinc-300'
-              }`}
-              aria-label={t.favorites}
-            >
-              <Heart className={`h-5 w-5 ${isFav ? 'fill-current' : ''}`} />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDrawer('playlist')}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.07] text-zinc-300"
+                aria-label={t.addToPlaylist}
+              >
+                <ListPlus className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleFavorite(currentTrack)}
+                className={`flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.07] ${
+                  isFav ? 'text-rose-400' : 'text-zinc-300'
+                }`}
+                aria-label={t.favorites}
+              >
+                <Heart className={`h-5 w-5 ${isFav ? 'fill-current' : ''}`} />
+              </button>
+            </div>
           </div>
 
           {/* Main Full-Cover Stage */}
@@ -442,32 +470,151 @@ export function NowPlayingSheet(): React.JSX.Element {
                   )}
 
                   {drawer === 'lyrics' && (
-                    <div className="no-scrollbar max-h-[55vh] space-y-2.5 overflow-y-auto py-2 text-center">
-                      {lyricsLoading ? (
-                        <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
-                          <Loader2 className="h-4 w-4 animate-spin text-violet-300" />
-                          <span>{t.searchingLyrics}</span>
-                        </div>
-                      ) : lyrics?.found && lyrics.lines.length > 0 ? (
-                        lyrics.lines.map((line, i) => (
-                          <div
-                            key={`${line.time}-${i}`}
-                            ref={i === activeLyricIdx ? activeLineRef : undefined}
-                            onClick={() => lyrics.synced && seek(line.time)}
-                            className={`cursor-pointer text-sm leading-snug transition-all ${
-                              i === activeLyricIdx
-                                ? 'scale-[1.04] font-bold text-white'
-                                : 'text-zinc-400/75'
-                            }`}
-                          >
-                            {line.text || '•'}
+                    <div className="flex max-h-[55vh] flex-col">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                        {lyrics?.synced ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => adjustLyricOffset(-0.5)}
+                              className="rounded-lg bg-white/10 px-2 py-1 font-mono text-[11px] font-semibold text-zinc-200 active:scale-95"
+                            >
+                              −0.5s
+                            </button>
+                            <button
+                              type="button"
+                              onClick={resetLyricOffset}
+                              className="min-w-[46px] rounded-lg bg-white/[0.06] px-2 py-1 font-mono text-[11px] text-zinc-300"
+                            >
+                              {lyricOffset >= 0 ? `+${lyricOffset.toFixed(1)}` : lyricOffset.toFixed(1)}s
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => adjustLyricOffset(0.5)}
+                              className="rounded-lg bg-white/10 px-2 py-1 font-mono text-[11px] font-semibold text-zinc-200 active:scale-95"
+                            >
+                              +0.5s
+                            </button>
                           </div>
-                        ))
-                      ) : (
-                        <div className="py-10 text-xs text-zinc-500">
-                          {lyrics?.message || t.lyricsNotFound}
+                        ) : (
+                          <span className="truncate text-[11px] text-zinc-400">
+                            {lyrics?.matched_artist && lyrics?.matched_title
+                              ? `${lyrics.matched_artist} — ${lyrics.matched_title}`
+                              : t.lyrics}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={lyricsLoading}
+                          onClick={() => void tryNextLyricsVariant()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-100 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${lyricsLoading ? 'animate-spin' : ''}`} />
+                          <span>{t.otherLyrics}</span>
+                        </button>
+                      </div>
+
+                      {lyrics?.synced && (lyrics.matched_artist || lyrics.matched_title) && (
+                        <div className="mb-2 truncate text-center text-[10px] text-zinc-500">
+                          {lyrics.matched_artist ? `${lyrics.matched_artist} — ` : ''}
+                          {lyrics.matched_title || ''}
                         </div>
                       )}
+
+                      <div className="no-scrollbar flex-1 space-y-2.5 overflow-y-auto py-1 text-center">
+                        {lyricsLoading ? (
+                          <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
+                            <Loader2 className="h-4 w-4 animate-spin text-violet-300" />
+                            <span>{t.searchingLyrics}</span>
+                          </div>
+                        ) : lyrics?.found && lyrics.synced && lyrics.lines.length > 0 ? (
+                          lyrics.lines.map((line, i) => (
+                            <div
+                              key={`${line.time}-${i}`}
+                              ref={i === activeLyricIdx ? activeLineRef : undefined}
+                              onClick={() => seek(Math.max(0, line.time - lyricOffset))}
+                              className={`cursor-pointer text-sm leading-snug transition-all ${
+                                i === activeLyricIdx
+                                  ? 'scale-[1.04] font-bold text-white'
+                                  : 'text-zinc-400/75'
+                              }`}
+                            >
+                              {line.text || '•'}
+                            </div>
+                          ))
+                        ) : plainLines.length > 0 ? (
+                          plainLines.map((line, i) => (
+                            <div key={i} className="text-sm leading-snug text-zinc-300">
+                              {line || '\u00A0'}
+                            </div>
+                          ))
+                        ) : (
+                          <div className="py-10 text-xs text-zinc-500">
+                            {lyrics?.message || t.lyricsNotFound}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {drawer === 'playlist' && (
+                    <div className="no-scrollbar max-h-[55vh] space-y-3 overflow-y-auto pb-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={newPlName}
+                          onChange={(e) => setNewPlName(e.target.value)}
+                          placeholder={t.playlistNamePlaceholder}
+                          className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={!newPlName.trim()}
+                          onClick={() => {
+                            const created = createPlaylist(newPlName)
+                            if (created) {
+                              addTrackToPlaylist(created.id, currentTrack)
+                              setNewPlName('')
+                              setDrawer(null)
+                            }
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-black disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{t.createBtn}</span>
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {playlists.map((pl) => {
+                          const exists = pl.tracks.some((tr) => tr.key === currentTrack.key)
+                          return (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              onClick={() => {
+                                addTrackToPlaylist(pl.id, currentTrack)
+                                setDrawer(null)
+                              }}
+                              className="flex w-full items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2.5 text-left"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold text-white">{pl.name}</div>
+                                <div className="text-[10px] text-zinc-400">
+                                  {pl.tracks.length} {t.tracksShort}
+                                </div>
+                              </div>
+                              {exists ? (
+                                <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+                              ) : (
+                                <Plus className="h-4 w-4 shrink-0 text-zinc-400" />
+                              )}
+                            </button>
+                          )
+                        })}
+                        {playlists.length === 0 && (
+                          <div className="py-6 text-center text-xs text-zinc-500">{t.emptyPlaylists}</div>
+                        )}
+                      </div>
                     </div>
                   )}
 

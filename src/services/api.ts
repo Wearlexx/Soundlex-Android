@@ -35,7 +35,11 @@ export async function fetchCharts(region: 'ru' | 'global'): Promise<TrackItem[]>
   return data.tracks ?? []
 }
 
-export async function fetchWave(mood = 'personal', forceRefresh = false): Promise<{ tracks: TrackItem[]; basedOn: string[] }> {
+export async function fetchWave(
+  mood = 'personal',
+  forceRefresh = false,
+  seeds: Array<[string, string]> = []
+): Promise<{ tracks: TrackItem[]; basedOn: string[] }> {
   const res = await fetch(`${CLOUD_API_BASE}/api/discover/recommendations`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -43,7 +47,7 @@ export async function fetchWave(mood = 'personal', forceRefresh = false): Promis
       mood,
       limit: 24,
       force_refresh: forceRefresh,
-      seeds: [],
+      seeds: seeds.slice(0, 6),
       disliked_keys: [],
       disliked_artists: []
     })
@@ -53,14 +57,18 @@ export async function fetchWave(mood = 'personal', forceRefresh = false): Promis
   return { tracks: data.tracks ?? [], basedOn: data.based_on ?? [] }
 }
 
-export async function fetchMixes(force = false): Promise<MixPlaylist[]> {
+export async function fetchMixes(
+  force = false,
+  topArtists: string[] = [],
+  seeds: Array<[string, string]> = []
+): Promise<MixPlaylist[]> {
   const res = await fetch(`${CLOUD_API_BASE}/api/discover/mixes`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       force,
-      top_artists: [],
-      seeds: [],
+      top_artists: topArtists.slice(0, 5),
+      seeds: seeds.slice(0, 6),
       disliked_keys: [],
       disliked_artists: []
     })
@@ -139,7 +147,10 @@ export async function prefetchStream(track: TrackItem): Promise<void> {
   }
 }
 
-export async function fetchLyrics(track: TrackItem): Promise<LyricsResult> {
+export async function fetchLyrics(
+  track: TrackItem,
+  opts?: { duration?: number; excludeIds?: number[]; forceRefresh?: boolean }
+): Promise<LyricsResult> {
   const res = await fetch(`${CLOUD_API_BASE}/api/lyrics/find`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -147,7 +158,9 @@ export async function fetchLyrics(track: TrackItem): Promise<LyricsResult> {
       title: track.title,
       artist: track.artist,
       album: track.album || '',
-      duration: track.duration || 0
+      duration: opts?.duration || track.duration || 0,
+      exclude_ids: opts?.excludeIds ?? [],
+      force_refresh: Boolean(opts?.forceRefresh)
     })
   })
   if (!res.ok) return { found: false, synced: false, lines: [], message: 'Текст не найден' }

@@ -6,6 +6,7 @@ import {
   usernameToInternalEmail,
   validateUsername
 } from '../services/supabase'
+import { useMobileStore } from './useMobileStore'
 
 export interface UserProfile {
   id: string
@@ -106,6 +107,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       const loaded = await fetchProfileAndFriends(uid)
       set(loaded)
+      void useMobileStore.getState().syncWithCloud('merge').then((ok) => {
+        if (ok) {
+          void useMobileStore.getState().loadWave(undefined, false)
+          void useMobileStore.getState().loadMixes(false)
+        }
+      })
     } catch {
       // Ignore offline startup
     }
@@ -133,6 +140,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       const loaded = await fetchProfileAndFriends(data.user.id)
       set({ ...loaded, loading: false })
+      void useMobileStore.getState().syncWithCloud('merge').then((ok) => {
+        if (ok) {
+          void useMobileStore.getState().loadWave(undefined, true)
+          void useMobileStore.getState().loadMixes(true)
+        }
+      })
       return true
     } catch (err) {
       set({ loading: false, error: err instanceof Error ? err.message : 'Ошибка входа' })
@@ -168,6 +181,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       const loaded = await fetchProfileAndFriends(data.user.id)
       set({ ...loaded, loading: false })
+      void useMobileStore.getState().syncWithCloud('merge').then((ok) => {
+        if (ok) {
+          void useMobileStore.getState().loadWave(undefined, true)
+          void useMobileStore.getState().loadMixes(true)
+        }
+      })
       return true
     } catch (err) {
       set({ loading: false, error: err instanceof Error ? err.message : 'Ошибка регистрации' })
@@ -245,6 +264,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             }
             const loaded = await fetchProfileAndFriends(otpData.user.id)
             set({ ...loaded, pendingTelegram: false, error: null })
+            void useMobileStore.getState().syncWithCloud('merge').then((ok) => {
+              if (ok) {
+                void useMobileStore.getState().loadWave(undefined, true)
+                void useMobileStore.getState().loadMixes(true)
+              }
+            })
           } else if (pollData.status === 'failed' || pollData.status === 'expired') {
             clearTgPoll()
             set({ pendingTelegram: false, error: pollData.error || 'Вход через Telegram отменён' })
