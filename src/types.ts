@@ -52,6 +52,7 @@ export interface UserPlaylist {
 
 export interface CloudSyncPayload {
   updated_at: string
+  library?: TrackItem[]
   favorites: TrackItem[]
   playlists: UserPlaylist[]
   seeds: Array<[string, string]>

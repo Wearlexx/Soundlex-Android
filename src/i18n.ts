@@ -32,8 +32,8 @@ export const I18N = {
     importTab: 'Импорт',
     emptyFavorites: 'Нажимайте ❤️ на треках, чтобы сохранить их сюда',
     emptyHistory: 'История прослушиваний пока пуста',
-    importHint: 'Вставьте ссылку на трек или плейлист с YouTube, SoundCloud или Яндекс Музыки — треки сразу появятся в Soundlex.',
-    importPlaceholder: 'https://music.yandex.ru/... или YouTube / SoundCloud',
+    importHint: 'Вставьте ссылку на трек, плейлист или публичный канал из YouTube, SoundCloud, Яндекс Музыки, Spotify, Apple Music, Deezer или Telegram.',
+    importPlaceholder: 'YouTube, Spotify, Apple Music, Яндекс, Telegram…',
     importBtn: 'Импортировать',
     importing: 'Импортируем…',
     emptyImports: 'Пока нет импортированных плейлистов',
@@ -70,7 +70,9 @@ export const I18N = {
     otherLyrics: 'Другой вариант',
     syncNow: 'Синхронизировать с ПК',
     syncing: 'Синхронизация…',
-    syncedAt: 'Синхронизировано'
+    syncedAt: 'Синхронизировано',
+    pcLibraryTab: 'С ПК',
+    emptyPcLibrary: 'Войдите в свой аккаунт Soundlex и нажмите «Синхр. с телефоном» на ПК — все треки с компьютера появятся здесь.'
   },
   en: {
     noVpn: 'No VPN',
@@ -103,8 +105,8 @@ export const I18N = {
     importTab: 'Import',
     emptyFavorites: 'Tap ❤️ on tracks to save them here',
     emptyHistory: 'Your listening history is empty',
-    importHint: 'Paste a YouTube, SoundCloud or Yandex Music track or playlist URL to import it straight into Soundlex.',
-    importPlaceholder: 'https://music.yandex.ru/... or YouTube / SoundCloud',
+    importHint: 'Paste a track, playlist, or public channel URL from YouTube, SoundCloud, Yandex Music, Spotify, Apple Music, Deezer, or Telegram.',
+    importPlaceholder: 'YouTube, Spotify, Apple Music, Yandex, Telegram…',
     importBtn: 'Import',
     importing: 'Importing…',
     emptyImports: 'No imported playlists yet',
@@ -141,6 +143,8 @@ export const I18N = {
     otherLyrics: 'Other version',
     syncNow: 'Sync with PC',
     syncing: 'Syncing…',
-    syncedAt: 'Synced'
+    syncedAt: 'Synced',
+    pcLibraryTab: 'From PC',
+    emptyPcLibrary: 'Sign in to your Soundlex account and click Sync with phone on PC — your desktop library will appear here.'
   }
 } as const

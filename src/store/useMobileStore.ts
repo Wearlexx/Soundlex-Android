@@ -30,9 +30,12 @@ const FAV_KEY = 'soundlex.mobile.favorites'
 const HIST_KEY = 'soundlex.mobile.history'
 const IMP_KEY = 'soundlex.mobile.imports'
 const PL_KEY = 'soundlex.mobile.playlists'
+const PC_LIB_KEY = 'soundlex.mobile.pcLibrary'
 const SEEDS_KEY = 'soundlex.mobile.seeds'
 const SYNC_AT_KEY = 'soundlex.mobile.lastSyncedAt'
 const LANG_KEY = 'soundlex.lang'
+
+const MAX_SYNC_LIBRARY = 120
 
 const MAX_SYNC_FAV = 80
 const MAX_SYNC_PLAYLISTS = 15
@@ -253,6 +256,7 @@ interface MobileState {
   importingUrl: boolean
 
   playlists: UserPlaylist[]
+  pcLibrary: TrackItem[]
   syncedSeeds: Array<[string, string]>
   syncingCloud: boolean
   lastSyncedAt: string | null
@@ -351,6 +355,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   importingUrl: false,
 
   playlists: loadPlaylists(),
+  pcLibrary: loadList(PC_LIB_KEY),
   syncedSeeds: loadSeeds(),
   syncingCloud: false,
   lastSyncedAt: readLastSyncedAt(),
@@ -540,6 +545,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       const state = get()
 
       let nextFavs = state.favorites.slice(0, MAX_SYNC_FAV).map(compactTrack)
+      let nextPcLib = state.pcLibrary.slice(0, MAX_SYNC_LIBRARY).map(compactTrack)
       let nextPlaylists = state.playlists.slice(0, MAX_SYNC_PLAYLISTS).map((p) => ({
         ...p,
         tracks: (p.tracks ?? []).slice(0, MAX_SYNC_PLAYLIST_TRACKS).map(compactTrack)
@@ -547,6 +553,10 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       let nextSeeds = state.syncedSeeds
 
       if (mode === 'merge' && remote) {
+        if (Array.isArray(remote.library) && remote.library.length > 0) {
+          nextPcLib = remote.library.slice(0, MAX_SYNC_LIBRARY).map(compactTrack)
+          saveList(PC_LIB_KEY, nextPcLib)
+        }
         nextFavs = mergeTracksByKey(
           state.favorites,
           Array.isArray(remote.favorites) ? remote.favorites : [],
@@ -575,12 +585,18 @@ export const useMobileStore = create<MobileState>((set, get) => ({
         saveList(FAV_KEY, nextFavs)
         savePlaylists(nextPlaylists)
         saveSeeds(nextSeeds)
-        set({ favorites: nextFavs, playlists: nextPlaylists, syncedSeeds: nextSeeds })
+        set({
+          pcLibrary: nextPcLib,
+          favorites: nextFavs,
+          playlists: nextPlaylists,
+          syncedSeeds: nextSeeds
+        })
       }
 
-      const derived = deriveTaste(nextSeeds, nextFavs, state.history)
+      const derived = deriveTaste(nextSeeds, nextFavs, [...state.history, ...nextPcLib])
       const payload: CloudSyncPayload = {
         updated_at: new Date().toISOString(),
+        library: nextPcLib,
         favorites: nextFavs,
         playlists: nextPlaylists,
         seeds: derived.seeds
@@ -670,7 +686,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const target = mood ?? get().waveMood
     set({ waveMood: target, waveLoading: true })
     try {
-      const { seeds } = deriveTaste(get().syncedSeeds, get().favorites, get().history)
+      const { seeds } = deriveTaste(get().syncedSeeds, get().favorites, [...get().history, ...get().pcLibrary])
       const data = await fetchWave(target, force, seeds)
       set({ waveTracks: data.tracks, waveBasedOn: data.basedOn })
     } catch {
@@ -683,7 +699,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   loadMixes: async (force = false) => {
     set({ mixesLoading: true })
     try {
-      const { seeds, topArtists } = deriveTaste(get().syncedSeeds, get().favorites, get().history)
+      const { seeds, topArtists } = deriveTaste(get().syncedSeeds, get().favorites, [...get().history, ...get().pcLibrary])
       const playlists = await fetchMixes(force, topArtists, seeds)
       set({ mixes: playlists })
     } catch {
