@@ -11,11 +11,34 @@ interface MediaNotificationPluginApi {
     durationSec?: number
     positionSec?: number
   }) => Promise<void>
+  loadAndPlay: (opts: {
+    url: string
+    title: string
+    artist: string
+    coverUrl?: string
+    speed: number
+    reverb: number
+  }) => Promise<void>
+  play: () => Promise<void>
+  pause: () => Promise<void>
+  seek: (opts: { positionSec: number }) => Promise<void>
+  setEffect: (opts: { speed: number; reverb: number }) => Promise<void>
+  setEqBand: (opts: { index: number; db: number }) => Promise<void>
   stop: () => Promise<void>
-  addListener: (
+  addListener(
     eventName: 'mediaAction',
     cb: (data: { action: string }) => void
-  ) => Promise<PluginListenerHandle>
+  ): Promise<PluginListenerHandle>
+  addListener(
+    eventName: 'playbackEvent',
+    cb: (data: {
+      type: string
+      currentTime?: number
+      duration?: number
+      playing?: boolean
+      message?: string
+    }) => void
+  ): Promise<PluginListenerHandle>
 }
 
 const MediaNotification = registerPlugin<MediaNotificationPluginApi>('MediaNotification')
@@ -47,6 +70,7 @@ class MobileAudioEngine {
   private callbacks: EngineCallbacks | null = null
   private currentTrack: TrackItem | null = null
   private nativeBound = false
+  private usingNativePlayer = false
   private lastTimeEmit = 0
 
   constructor() {
@@ -113,6 +137,21 @@ class MobileAudioEngine {
           else this.pause()
         } else if (action === 'next') this.callbacks?.onNext?.()
         else if (action === 'prev') this.callbacks?.onPrev?.()
+      }).catch(() => {})
+      void MediaNotification.addListener('playbackEvent', (ev) => {
+        if (!this.usingNativePlayer) return
+        if (ev.type === 'timeUpdate') {
+          if (typeof ev.currentTime === 'number') this.callbacks?.onTimeUpdate(ev.currentTime)
+          if (typeof ev.duration === 'number' && ev.duration > 0) this.callbacks?.onDurationChange(ev.duration)
+        } else if (ev.type === 'durationChange') {
+          if (typeof ev.duration === 'number' && ev.duration > 0) this.callbacks?.onDurationChange(ev.duration)
+        } else if (ev.type === 'playStateChange') {
+          this.callbacks?.onPlayStateChange(Boolean(ev.playing))
+        } else if (ev.type === 'ended') {
+          this.callbacks?.onEnded()
+        } else if (ev.type === 'error') {
+          this.callbacks?.onError(ev.message || 'Не удалось воспроизвести трек')
+        }
       }).catch(() => {})
     }
   }
@@ -241,28 +280,62 @@ class MobileAudioEngine {
 
   public async loadAndPlay(url: string, track: TrackItem): Promise<void> {
     this.currentTrack = track
+    this.updateMetadata(track)
+
+    // Use native Android MediaPlayer foreground service for online streams so playback
+    // stays glitch-free in background, with screen off, and while multitasking/gaming
+    if (Capacitor.isNativePlatform() && /^https?:\/\//i.test(url)) {
+      this.audio.pause()
+      this.usingNativePlayer = true
+      await MediaNotification.loadAndPlay({
+        url,
+        title: track.title,
+        artist: track.artist,
+        coverUrl: track.cover_url || '',
+        speed: this.speed,
+        reverb: this.reverb
+      })
+      return
+    }
+
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      this.usingNativePlayer = false
+      void MediaNotification.pause().catch(() => {})
+    }
+
     this.ensureDsp()
     this.audio.src = url
     this.audio.load()
     ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
     this.audio.playbackRate = this.speed
     this.applyReverb()
-    this.updateMetadata(track)
     this.syncNativeNotification(true)
     await this.audio.play()
   }
 
   public async play(): Promise<void> {
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      await MediaNotification.play().catch(() => {})
+      return
+    }
     this.ensureDsp()
     await this.audio.play().catch(() => {})
   }
 
   public pause(): void {
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      void MediaNotification.pause().catch(() => {})
+      return
+    }
     this.audio.pause()
   }
 
   public seek(sec: number): void {
     if (!Number.isFinite(sec)) return
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      void MediaNotification.seek({ positionSec: Math.max(0, sec) }).catch(() => {})
+      return
+    }
     const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : sec
     this.audio.currentTime = Math.max(0, Math.min(dur, sec))
   }
@@ -270,6 +343,10 @@ class MobileAudioEngine {
   public setEffect(speed: number, reverb: number): void {
     this.speed = Math.max(0.7, Math.min(1.4, speed))
     this.reverb = Math.max(0, Math.min(80, reverb))
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      void MediaNotification.setEffect({ speed: this.speed, reverb: this.reverb }).catch(() => {})
+      return
+    }
     ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
     this.audio.playbackRate = this.speed
     this.applyReverb()
@@ -278,6 +355,10 @@ class MobileAudioEngine {
   public setEqBand(index: number, gainDb: number): void {
     const clamped = Math.max(-10, Math.min(10, gainDb))
     this.eqBands[index] = clamped
+    if (this.usingNativePlayer && Capacitor.isNativePlatform()) {
+      void MediaNotification.setEqBand({ index, db: clamped }).catch(() => {})
+      return
+    }
     const f = this.eqFilters[index]
     if (f && this.ctx) {
       f.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03)
