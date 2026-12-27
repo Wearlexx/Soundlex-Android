@@ -195,6 +195,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signInWithTelegram: async () => {
+    if (get().loading) return
     clearTgPoll()
     set({ loading: true, error: null, pendingTelegram: true })
     try {
@@ -216,18 +217,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error(initData.error || 'Не удалось начать вход через Telegram')
       }
 
-      // Open native Telegram app via tg:// deep link, falling back to https://t.me/
+      // Open native Telegram app ONCE; only fall back to https://t.me/ if the app did not leave foreground
       const nativeTgUrl = `tg://resolve?domain=Soundlex_bot&start=auth_${encodeURIComponent(initData.token)}`
+      let appSwitched = false
+      const onVis = (): void => {
+        if (document.hidden) appSwitched = true
+      }
+      const onBlur = (): void => {
+        appSwitched = true
+      }
+      document.addEventListener('visibilitychange', onVis)
+      window.addEventListener('blur', onBlur)
+
       try {
         window.location.href = nativeTgUrl
       } catch {
-        window.open(initData.bot_url, '_blank')
+        window.open(initData.bot_url, '_system')
       }
       setTimeout(() => {
-        if (get().pendingTelegram) {
-          window.open(initData.bot_url, '_blank')
+        document.removeEventListener('visibilitychange', onVis)
+        window.removeEventListener('blur', onBlur)
+        if (!appSwitched && !document.hidden && get().pendingTelegram) {
+          window.open(initData.bot_url, '_system')
         }
-      }, 1500)
+      }, 1800)
 
       set({ loading: false })
 
