@@ -101,7 +101,7 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
                       <Zap className="h-4 w-4 text-amber-300" />
-                      <span>{lang === 'ru' ? 'Режим для слабых устройств' : 'Low-end device mode'}</span>
+                      <span>{lang === 'ru' ? 'Режим быстродействия' : 'Performance mode'}</span>
                     </div>
                     <p className="mt-1 text-[11px] text-zinc-400">
                       {lang === 'ru'
@@ -164,7 +164,7 @@ export function SettingsModal({
               </button>
 
               <div className="pt-1 text-center text-[11px] text-zinc-500">
-                Soundlex Android v1.0.1 • Cloud DE
+                Soundlex Android v1.0.2 • Cloud DE
               </div>
             </div>
           </motion.div>
