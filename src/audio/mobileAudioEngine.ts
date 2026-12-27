@@ -36,6 +36,9 @@ class MobileAudioEngine {
   private audio: HTMLAudioElement
   private ctx: AudioContext | null = null
   private eqFilters: BiquadFilterNode[] = []
+  private lastFilterNode: AudioNode | null = null
+  private convolverNode: ConvolverNode | null = null
+  private convolverConnected = false
   private dryGain: GainNode | null = null
   private wetGain: GainNode | null = null
   private speed = 1.0
@@ -44,6 +47,7 @@ class MobileAudioEngine {
   private callbacks: EngineCallbacks | null = null
   private currentTrack: TrackItem | null = null
   private nativeBound = false
+  private lastTimeEmit = 0
 
   constructor() {
     this.audio = new Audio()
@@ -52,6 +56,9 @@ class MobileAudioEngine {
     ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
 
     this.audio.addEventListener('timeupdate', () => {
+      const now = performance.now()
+      if (now - this.lastTimeEmit < 250) return
+      this.lastTimeEmit = now
       this.callbacks?.onTimeUpdate(this.audio.currentTime || 0)
     })
     this.audio.addEventListener('durationchange', () => {
@@ -60,8 +67,16 @@ class MobileAudioEngine {
       }
     })
     this.audio.addEventListener('play', () => {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {})
+      }
       this.callbacks?.onPlayStateChange(true)
       this.syncNativeNotification(true)
+    })
+    this.audio.addEventListener('playing', () => {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {})
+      }
     })
     this.audio.addEventListener('pause', () => {
       this.callbacks?.onPlayStateChange(false)
@@ -126,7 +141,7 @@ class MobileAudioEngine {
         window.AudioContext ||
         (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (!AC) return
-      const ctx = new AC()
+      const ctx = new AC({ latencyHint: 'playback' })
       const src = ctx.createMediaElementSource(this.audio)
 
       const filters = EQ_FREQS.map((freq, idx) => {
@@ -145,7 +160,7 @@ class MobileAudioEngine {
       }
 
       const convolver = ctx.createConvolver()
-      const len = Math.floor(ctx.sampleRate * 2.8)
+      const len = Math.floor(ctx.sampleRate * 1.8)
       const buf = ctx.createBuffer(2, len, ctx.sampleRate)
       for (let ch = 0; ch < 2; ch++) {
         const data = buf.getChannelData(ch)
@@ -159,12 +174,14 @@ class MobileAudioEngine {
       const wetGain = ctx.createGain()
       node.connect(dryGain)
       dryGain.connect(ctx.destination)
-      node.connect(convolver)
       convolver.connect(wetGain)
       wetGain.connect(ctx.destination)
 
       this.ctx = ctx
       this.eqFilters = filters
+      this.lastFilterNode = node
+      this.convolverNode = convolver
+      this.convolverConnected = false
       this.dryGain = dryGain
       this.wetGain = wetGain
       this.applyReverb()
@@ -176,8 +193,26 @@ class MobileAudioEngine {
   private applyReverb(): void {
     if (!this.ctx || !this.dryGain || !this.wetGain) return
     const clamped = Math.max(0, Math.min(80, this.reverb))
-    const wet = Math.min(0.85, (clamped / 100) * 1.15)
-    const dry = 1 - wet * 0.35
+    // Bypass ConvolverNode completely when reverb is off to prevent glitches/CPU drain on low-end devices
+    if (this.lastFilterNode && this.convolverNode) {
+      if (clamped > 0 && !this.convolverConnected) {
+        try {
+          this.lastFilterNode.connect(this.convolverNode)
+          this.convolverConnected = true
+        } catch {
+          // Ignore
+        }
+      } else if (clamped === 0 && this.convolverConnected) {
+        try {
+          this.lastFilterNode.disconnect(this.convolverNode)
+          this.convolverConnected = false
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    const wet = clamped === 0 ? 0 : Math.min(0.85, (clamped / 100) * 1.15)
+    const dry = clamped === 0 ? 1 : 1 - wet * 0.35
     const now = this.ctx.currentTime
     try {
       this.dryGain.gain.setTargetAtTime(dry, now, 0.04)

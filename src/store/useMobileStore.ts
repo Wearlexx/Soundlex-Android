@@ -42,6 +42,19 @@ const PC_LIB_KEY = 'soundlex.mobile.pcLibrary'
 const SEEDS_KEY = 'soundlex.mobile.seeds'
 const SYNC_AT_KEY = 'soundlex.mobile.lastSyncedAt'
 const LANG_KEY = 'soundlex.lang'
+const LITE_KEY = 'soundlex.mobile.liteMode'
+
+function readLiteMode(): boolean {
+  try {
+    const saved = localStorage.getItem(LITE_KEY)
+    if (saved === '1') return true
+    if (saved === '0') return false
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4
+    return cores <= 4
+  } catch {
+    return false
+  }
+}
 
 const MAX_SYNC_LIBRARY = 120
 
@@ -256,6 +269,7 @@ function saveList(key: string, items: TrackItem[]): void {
 
 interface MobileState {
   lang: Lang
+  liteMode: boolean
   tab: MobileTab
   cloudOnline: boolean
   cloudLatencyMs: number | null
@@ -317,6 +331,7 @@ interface MobileState {
   nowPlayingOpen: boolean
 
   setLang: (lang: Lang) => void
+  setLiteMode: (enabled: boolean) => void
   setCloudStatus: (online: boolean, latencyMs: number | null) => void
   clearHistory: () => void
   importFromUrl: (url: string) => Promise<boolean>
@@ -364,6 +379,7 @@ let audioBound = false
 
 export const useMobileStore = create<MobileState>((set, get) => ({
   lang: readLang(),
+  liteMode: readLiteMode(),
   tab: 'home',
   cloudOnline: false,
   cloudLatencyMs: null,
@@ -431,6 +447,14 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       // Ignore
     }
     set({ lang })
+  },
+  setLiteMode: (enabled) => {
+    try {
+      localStorage.setItem(LITE_KEY, enabled ? '1' : '0')
+    } catch {
+      // Ignore
+    }
+    set({ liteMode: enabled })
   },
   setCloudStatus: (online, latencyMs) => set({ cloudOnline: online, cloudLatencyMs: latencyMs }),
   clearHistory: () => {

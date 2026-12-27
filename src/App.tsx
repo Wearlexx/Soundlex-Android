@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -65,7 +65,7 @@ const QUICK_SEARCH_CHIPS = [
   'Synthwave'
 ]
 
-function TrackRow({
+const TrackRow = memo(function TrackRow({
   track,
   list,
   rank,
@@ -96,7 +96,7 @@ function TrackRow({
 
   return (
     <div
-      className={`flex items-center gap-3 rounded-2xl p-2 transition-colors ${
+      className={`sx-track-row flex items-center gap-3 rounded-2xl p-2 transition-colors ${
         active ? 'bg-violet-500/18 border border-violet-400/30' : 'bg-white/[0.03] border border-transparent'
       }`}
     >
@@ -195,11 +195,80 @@ function TrackRow({
       </button>
     </div>
   )
-}
+})
+
+const MiniPlayer = memo(function MiniPlayer(): React.JSX.Element | null {
+  const currentTrack = useMobileStore((s) => s.currentTrack)
+  const isPlaying = useMobileStore((s) => s.isPlaying)
+  const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
+  const currentTime = useMobileStore((s) => s.currentTime)
+  const duration = useMobileStore((s) => s.duration)
+  const setNowPlayingOpen = useMobileStore((s) => s.setNowPlayingOpen)
+  const togglePlay = useMobileStore((s) => s.togglePlay)
+  const nextTrack = useMobileStore((s) => s.nextTrack)
+
+  if (!currentTrack) return null
+  const miniPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+
+  return (
+    <div
+      onClick={() => setNowPlayingOpen(true)}
+      className="fixed right-3 bottom-[74px] left-3 z-30 overflow-hidden rounded-2xl border border-white/12 bg-[#12141e]/94 backdrop-blur-xl shadow-2xl"
+      style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+    >
+      <div className="flex items-center gap-2.5 p-2">
+        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
+          {currentTrack.cover_url ? (
+            <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center">♪</div>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
+          <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            void togglePlay()
+          }}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
+        >
+          {isLoadingStream ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : isPlaying ? (
+            <Pause className="h-4 w-4 fill-current" />
+          ) : (
+            <Play className="ml-0.5 h-4 w-4 fill-current" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            void nextTrack(false)
+          }}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
+        >
+          <SkipForward className="h-4 w-4 fill-current" />
+        </button>
+      </div>
+      <div className="h-[2px] w-full bg-white/10">
+        <div
+          className="h-full bg-gradient-to-r from-violet-400 to-emerald-400"
+          style={{ width: `${miniPct}%` }}
+        />
+      </div>
+    </div>
+  )
+})
 
 export function App(): React.JSX.Element {
   const lang = useMobileStore((s) => s.lang)
   const setLang = useMobileStore((s) => s.setLang)
+  const liteMode = useMobileStore((s) => s.liteMode)
   const t = I18N[lang]
 
   const tab = useMobileStore((s) => s.tab)
@@ -233,16 +302,10 @@ export function App(): React.JSX.Element {
   const importingUrl = useMobileStore((s) => s.importingUrl)
   const importingLocal = useMobileStore((s) => s.importingLocal)
   const importLocalFiles = useMobileStore((s) => s.importLocalFiles)
-  const currentTrack = useMobileStore((s) => s.currentTrack)
-  const isPlaying = useMobileStore((s) => s.isPlaying)
-  const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
-  const currentTime = useMobileStore((s) => s.currentTime)
-  const duration = useMobileStore((s) => s.duration)
   const error = useMobileStore((s) => s.error)
 
   const init = useMobileStore((s) => s.init)
   const setTab = useMobileStore((s) => s.setTab)
-  const setNowPlayingOpen = useMobileStore((s) => s.setNowPlayingOpen)
   const setOpenMix = useMobileStore((s) => s.setOpenMix)
   const loadWave = useMobileStore((s) => s.loadWave)
   const loadMixes = useMobileStore((s) => s.loadMixes)
@@ -258,12 +321,11 @@ export function App(): React.JSX.Element {
   const addTrackToPlaylist = useMobileStore((s) => s.addTrackToPlaylist)
   const removeTrackFromPlaylist = useMobileStore((s) => s.removeTrackFromPlaylist)
   const playTrack = useMobileStore((s) => s.playTrack)
-  const togglePlay = useMobileStore((s) => s.togglePlay)
-  const nextTrack = useMobileStore((s) => s.nextTrack)
   const clearError = useMobileStore((s) => s.clearError)
 
   const [homeFeedTab, setHomeFeedTab] = useState<'recs' | 'charts'>('recs')
   const [libMode, setLibMode] = useState<'pc' | 'fav' | 'playlists' | 'offline' | 'hist' | 'import'>('pc')
+  const [librarySearch, setLibrarySearch] = useState('')
 
   const formatDurationMinutes = (sec: number): string => {
     const totalMin = Math.max(0, Math.round((sec || 0) / 60))
@@ -380,10 +442,50 @@ export function App(): React.JSX.Element {
     if (count > 0) setLibMode('offline')
   }
 
-  const miniPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  const libNeedle = librarySearch.trim().toLowerCase()
+  const filterTracks = (items: TrackItem[]): TrackItem[] => {
+    if (!libNeedle) return items
+    return items.filter(
+      (tr) =>
+        (tr.title || '').toLowerCase().includes(libNeedle) ||
+        (tr.artist || '').toLowerCase().includes(libNeedle) ||
+        (tr.album || '').toLowerCase().includes(libNeedle)
+    )
+  }
+  const filteredPcLibrary = useMemo(() => filterTracks(pcLibrary), [pcLibrary, libNeedle])
+  const filteredOfflineTracks = useMemo(() => filterTracks(offlineTracks), [offlineTracks, libNeedle])
+  const filteredFavorites = useMemo(() => filterTracks(favorites), [favorites, libNeedle])
+  const filteredHistory = useMemo(() => filterTracks(history), [history, libNeedle])
+  const filteredPlaylists = useMemo(() => {
+    if (!libNeedle) return playlists
+    return playlists.filter(
+      (pl) =>
+        pl.name.toLowerCase().includes(libNeedle) ||
+        pl.tracks.some(
+          (tr) =>
+            (tr.title || '').toLowerCase().includes(libNeedle) ||
+            (tr.artist || '').toLowerCase().includes(libNeedle)
+        )
+    )
+  }, [playlists, libNeedle])
+  const filteredImports = useMemo(() => {
+    if (!libNeedle) return importedPlaylists
+    return importedPlaylists.filter(
+      (pl) =>
+        pl.name.toLowerCase().includes(libNeedle) ||
+        pl.tracks.some(
+          (tr) =>
+            (tr.title || '').toLowerCase().includes(libNeedle) ||
+            (tr.artist || '').toLowerCase().includes(libNeedle)
+        )
+    )
+  }, [importedPlaylists, libNeedle])
 
   return (
-    <div className="flex h-full flex-col bg-[#08090f] text-white">
+    <div
+      data-lite={liteMode ? 'true' : undefined}
+      className="flex h-full flex-col bg-[#08090f] text-white"
+    >
       {/* Top Status Bar with RU/EN Language Switcher */}
       <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2">
         <div className="flex items-center gap-2.5">
@@ -864,6 +966,25 @@ export function App(): React.JSX.Element {
             ) : tab === 'library' ? (
               <div className="space-y-4 pt-1">
                 <h1 className="text-xl font-bold">{t.libraryTitle}</h1>
+                <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.05] px-3.5 py-2">
+                  <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={librarySearch}
+                    onChange={(e) => setLibrarySearch(e.target.value)}
+                    placeholder={t.searchMyMusic}
+                    className="w-full bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
+                  />
+                  {librarySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setLibrarySearch('')}
+                      className="shrink-0 rounded-full p-0.5 text-zinc-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
                 <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-white/[0.06] p-1 text-[11px] font-semibold">
                   <button
                     type="button"
@@ -926,17 +1047,17 @@ export function App(): React.JSX.Element {
                       </button>
                     </div>
                     <div className="space-y-1.5">
-                      {pcLibrary.map((tr) => (
+                      {filteredPcLibrary.map((tr) => (
                         <TrackRow
                           key={tr.key}
                           track={tr}
-                          list={pcLibrary}
+                          list={filteredPcLibrary}
                           onAddToPlaylist={setPickerTrack}
                         />
                       ))}
-                      {pcLibrary.length === 0 && (
+                      {filteredPcLibrary.length === 0 && (
                         <div className="py-10 text-center text-xs leading-relaxed text-zinc-500">
-                          {t.emptyPcLibrary}
+                          {libNeedle ? t.nothingFound : t.emptyPcLibrary}
                         </div>
                       )}
                     </div>
@@ -974,17 +1095,17 @@ export function App(): React.JSX.Element {
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      {offlineTracks.map((tr) => (
+                      {filteredOfflineTracks.map((tr) => (
                         <TrackRow
                           key={tr.key}
                           track={tr}
-                          list={offlineTracks}
+                          list={filteredOfflineTracks}
                           onAddToPlaylist={setPickerTrack}
                         />
                       ))}
-                      {offlineTracks.length === 0 && (
+                      {filteredOfflineTracks.length === 0 && (
                         <div className="py-10 text-center text-xs leading-relaxed text-zinc-500">
-                          {t.emptyOffline}
+                          {libNeedle ? t.nothingFound : t.emptyOffline}
                         </div>
                       )}
                     </div>
@@ -1012,7 +1133,7 @@ export function App(): React.JSX.Element {
                       </button>
                     </div>
                     <div className="space-y-2">
-                      {playlists.map((pl) => (
+                      {filteredPlaylists.map((pl) => (
                         <div
                           key={pl.id}
                           onClick={() =>
@@ -1104,7 +1225,7 @@ export function App(): React.JSX.Element {
                     </div>
 
                     <div className="space-y-2">
-                      {importedPlaylists.map((pl) => (
+                      {filteredImports.map((pl) => (
                         <div
                           key={pl.id}
                           onClick={() =>
@@ -1156,17 +1277,17 @@ export function App(): React.JSX.Element {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    {(libMode === 'fav' ? favorites : history).map((tr) => (
+                    {(libMode === 'fav' ? filteredFavorites : filteredHistory).map((tr) => (
                       <TrackRow
                         key={tr.key}
                         track={tr}
-                        list={libMode === 'fav' ? favorites : history}
+                        list={libMode === 'fav' ? filteredFavorites : filteredHistory}
                         onAddToPlaylist={setPickerTrack}
                       />
                     ))}
-                    {(libMode === 'fav' ? favorites : history).length === 0 && (
+                    {(libMode === 'fav' ? filteredFavorites : filteredHistory).length === 0 && (
                       <div className="py-12 text-center text-xs text-zinc-500">
-                        {libMode === 'fav' ? t.emptyFavorites : t.emptyHistory}
+                        {libNeedle ? t.nothingFound : libMode === 'fav' ? t.emptyFavorites : t.emptyHistory}
                       </div>
                     )}
                   </div>
@@ -1221,66 +1342,8 @@ export function App(): React.JSX.Element {
         </AnimatePresence>
       </main>
 
-      {/* Floating Mini-Player */}
-      <AnimatePresence>
-        {currentTrack && (
-          <motion.div
-            initial={{ y: 40, opacity: 0, scale: 0.96 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 40, opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            onClick={() => setNowPlayingOpen(true)}
-            className="fixed right-3 bottom-[74px] left-3 z-30 overflow-hidden rounded-2xl border border-white/12 bg-[#12141e]/92 backdrop-blur-xl shadow-2xl"
-            style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
-          >
-            <div className="flex items-center gap-2.5 p-2">
-              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
-                {currentTrack.cover_url ? (
-                  <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center">♪</div>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
-                <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void togglePlay()
-                }}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
-              >
-                {isLoadingStream ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : isPlaying ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-4 w-4 fill-current" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void nextTrack(false)
-                }}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-              >
-                <SkipForward className="h-4 w-4 fill-current" />
-              </button>
-            </div>
-            <div className="h-[2px] w-full bg-white/10">
-              <div
-                className="h-full bg-gradient-to-r from-violet-400 to-emerald-400 transition-all"
-                style={{ width: `${miniPct}%` }}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Floating Mini-Player (isolated component prevents 4x/sec full-app re-renders) */}
+      <MiniPlayer />
 
       {/* Bottom 4-Tab Navigation */}
       <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-20 grid grid-cols-4 border-t border-white/[0.08] bg-[#0a0b12]/94 pt-2 backdrop-blur-xl">

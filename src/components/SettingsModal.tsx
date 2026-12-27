@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Cloud, Globe, Loader2, RefreshCw, Settings, Trash2, X } from 'lucide-react'
+import { Cloud, Globe, Loader2, RefreshCw, Settings, Trash2, X, Zap } from 'lucide-react'
 import { useState } from 'react'
 import { fetchCloudHealth } from '../services/api'
 import { useMobileStore } from '../store/useMobileStore'
@@ -13,6 +13,8 @@ export function SettingsModal({
 }): React.JSX.Element {
   const lang = useMobileStore((s) => s.lang)
   const setLang = useMobileStore((s) => s.setLang)
+  const liteMode = useMobileStore((s) => s.liteMode)
+  const setLiteMode = useMobileStore((s) => s.setLiteMode)
   const cloudOnline = useMobileStore((s) => s.cloudOnline)
   const cloudLatencyMs = useMobileStore((s) => s.cloudLatencyMs)
   const clearHistory = useMobileStore((s) => s.clearHistory)
@@ -93,6 +95,34 @@ export function SettingsModal({
                 </div>
               </div>
 
+              {/* Lite Mode */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                      <Zap className="h-4 w-4 text-amber-300" />
+                      <span>{lang === 'ru' ? 'Режим для слабых устройств' : 'Low-end device mode'}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-400">
+                      {lang === 'ru'
+                        ? 'Отключает размытие и лишние анимации для плавной работы.'
+                        : 'Disables blur and extra animations for smoother performance.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLiteMode(!liteMode)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold ${
+                      liteMode
+                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                        : 'border-white/15 bg-white/[0.06] text-zinc-400'
+                    }`}
+                  >
+                    {liteMode ? (lang === 'ru' ? 'ВКЛ' : 'ON') : lang === 'ru' ? 'ВЫКЛ' : 'OFF'}
+                  </button>
+                </div>
+              </div>
+
               {/* Cloud DE */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                 <div className="mb-2 flex items-center justify-between">
@@ -134,7 +164,7 @@ export function SettingsModal({
               </button>
 
               <div className="pt-1 text-center text-[11px] text-zinc-500">
-                Soundlex Android v1.0.0 • Cloud DE
+                Soundlex Android v1.0.1 • Cloud DE
               </div>
             </div>
           </motion.div>

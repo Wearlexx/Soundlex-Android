@@ -57,3 +57,23 @@ input[type='range'].sx-slider::-webkit-slider-thumb {
   box-shadow: 0 0 10px rgba(124, 92, 255, 0.55);
   cursor: pointer;
 }
+
+/* Performance optimizations for low-end devices */
+.sx-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 64px;
+}
+
+[data-lite='true'] *,
+[data-lite='true'] *::before,
+[data-lite='true'] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition-duration: 0.08s !important;
+}
+
+[data-lite='true'] .backdrop-blur,
+[data-lite='true'] .backdrop-blur-sm,
+[data-lite='true'] .backdrop-blur-xl {
+  background-color: rgba(14, 16, 25, 0.96) !important;
+}
