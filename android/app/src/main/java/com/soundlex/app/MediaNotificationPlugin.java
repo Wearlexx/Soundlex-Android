@@ -145,4 +145,17 @@ public class MediaNotificationPlugin extends Plugin {
         sendAction(intent, false);
         call.resolve();
     }
+
+    @PluginMethod
+    public void minimizeApp(PluginCall call) {
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                try {
+                    getActivity().moveTaskToBack(true);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+        call.resolve();
+    }
 }

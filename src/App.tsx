@@ -28,6 +28,7 @@ import {
   X
 } from 'lucide-react'
 import { CLOUD_API_BASE, formatTime } from './services/api'
+import { mobileAudio } from './audio/mobileAudioEngine'
 import { useMobileStore } from './store/useMobileStore'
 import { useAuthStore } from './store/useAuthStore'
 import { I18N } from './i18n'
@@ -437,6 +438,39 @@ export function App(): React.JSX.Element {
     const timer = setTimeout(() => void runSearch(q, searchSource), 350)
     return () => clearTimeout(timer)
   }, [searchQuery, searchSource, tab, runSearch])
+
+  useEffect(() => {
+    const onBack = (): void => {
+      if (pickerTrack) {
+        setPickerTrack(null)
+        return
+      }
+      if (profileOpen) {
+        setProfileOpen(false)
+        return
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false)
+        return
+      }
+      const st = useMobileStore.getState()
+      if (st.nowPlayingOpen) {
+        st.setNowPlayingOpen(false)
+        return
+      }
+      if (st.openMix) {
+        st.setOpenMix(null)
+        return
+      }
+      if (st.tab !== 'home') {
+        st.setTab('home')
+        return
+      }
+      mobileAudio.minimizeApp()
+    }
+    window.addEventListener('soundlexBack', onBack)
+    return () => window.removeEventListener('soundlexBack', onBack)
+  }, [pickerTrack, profileOpen, settingsOpen])
 
   const openRoomFromInput = (): void => {
     const raw = roomInput.trim()

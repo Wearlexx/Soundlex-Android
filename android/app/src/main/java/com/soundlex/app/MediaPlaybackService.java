@@ -155,7 +155,14 @@ public class MediaPlaybackService extends Service {
 
             @Override
             public void onPlaybackStateChanged(int playbackState) {
-                if (playbackState == Player.STATE_READY) {
+                if (playbackState == Player.STATE_BUFFERING) {
+                    JSObject buf = new JSObject();
+                    buf.put("buffering", true);
+                    MediaNotificationPlugin.emitPlaybackEvent("buffering", buf);
+                } else if (playbackState == Player.STATE_READY) {
+                    JSObject buf = new JSObject();
+                    buf.put("buffering", false);
+                    MediaNotificationPlugin.emitPlaybackEvent("buffering", buf);
                     long dur = exoPlayer.getDuration();
                     if (dur > 0 && dur != C.TIME_UNSET) {
                         currentDurationMs = dur;
@@ -168,11 +175,18 @@ public class MediaPlaybackService extends Service {
                     applyNativeEq();
                     pushNotification();
                 } else if (playbackState == Player.STATE_ENDED) {
+                    JSObject buf = new JSObject();
+                    buf.put("buffering", false);
+                    MediaNotificationPlugin.emitPlaybackEvent("buffering", buf);
                     isPlaying = false;
                     mainHandler.removeCallbacks(progressTicker);
                     emitPlayState(false);
                     pushNotification();
                     MediaNotificationPlugin.emitPlaybackEvent("ended", new JSObject());
+                } else if (playbackState == Player.STATE_IDLE) {
+                    JSObject buf = new JSObject();
+                    buf.put("buffering", false);
+                    MediaNotificationPlugin.emitPlaybackEvent("buffering", buf);
                 }
             }
 

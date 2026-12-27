@@ -29,7 +29,14 @@ import { I18N } from '../i18n'
 
 const EQ_LABELS = ['60', '230', '910', '3.6k', '14k']
 
-export function NowPlayingSheet(): React.JSX.Element {
+export function NowPlayingSheet(): React.JSX.Element | null {
+  const open = useMobileStore((s) => s.nowPlayingOpen)
+  const hasTrack = useMobileStore((s) => Boolean(s.currentTrack))
+  if (!open || !hasTrack) return null
+  return <NowPlayingContent />
+}
+
+function NowPlayingContent(): React.JSX.Element {
   const lang = useMobileStore((s) => s.lang)
   const t = I18N[lang]
   const open = useMobileStore((s) => s.nowPlayingOpen)
@@ -75,6 +82,7 @@ export function NowPlayingSheet(): React.JSX.Element {
 
   const [drawer, setDrawer] = useState<'fx' | 'lyrics' | 'queue' | 'playlist' | null>(null)
   const [newPlName, setNewPlName] = useState('')
+  const [dragTime, setDragTime] = useState<number | null>(null)
   const activeLineRef = useRef<HTMLDivElement | null>(null)
 
   const effectiveTime = currentTime + lyricOffset
@@ -100,7 +108,8 @@ export function NowPlayingSheet(): React.JSX.Element {
 
   const isFav = currentTrack ? favorites.some((f) => f.key === currentTrack.key) : false
   const safeDur = duration > 0 ? duration : 1
-  const pct = Math.min(100, (currentTime / safeDur) * 100)
+  const displayTime = dragTime !== null ? dragTime : currentTime
+  const pct = Math.min(100, (displayTime / safeDur) * 100)
   const speedPct = Math.max(0, Math.min(100, ((effect.speed - 0.7) / (1.4 - 0.7)) * 100))
   const reverbPct = Math.max(0, Math.min(100, (effect.reverb / 80) * 100))
 
@@ -222,13 +231,31 @@ export function NowPlayingSheet(): React.JSX.Element {
                     min={0}
                     max={safeDur}
                     step={0.1}
-                    value={Math.min(currentTime, safeDur)}
-                    onChange={(e) => seek(Number(e.target.value))}
+                    value={Math.min(displayTime, safeDur)}
+                    onChange={(e) => setDragTime(Number(e.target.value))}
+                    onPointerUp={() => {
+                      if (dragTime !== null) {
+                        seek(dragTime)
+                        setDragTime(null)
+                      }
+                    }}
+                    onTouchEnd={() => {
+                      if (dragTime !== null) {
+                        seek(dragTime)
+                        setDragTime(null)
+                      }
+                    }}
+                    onMouseUp={() => {
+                      if (dragTime !== null) {
+                        seek(dragTime)
+                        setDragTime(null)
+                      }
+                    }}
                     className="sx-slider absolute inset-0 w-full opacity-0"
                   />
                 </div>
                 <div className="flex justify-between font-mono text-[11px] text-zinc-400">
-                  <span>{formatTime(currentTime / (effect.speed || 1))}</span>
+                  <span>{formatTime(displayTime / (effect.speed || 1))}</span>
                   <span>{formatTime(duration / (effect.speed || 1))}</span>
                 </div>
               </div>

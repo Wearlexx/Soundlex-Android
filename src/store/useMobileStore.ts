@@ -64,6 +64,7 @@ const MAX_SYNC_PLAYLIST_TRACKS = 40
 const MAX_SYNC_SEEDS = 6
 
 let pushSyncTimer: ReturnType<typeof setTimeout> | null = null
+let errorClearTimer: ReturnType<typeof setTimeout> | null = null
 
 function compactTrack(t: TrackItem): TrackItem {
   return {
@@ -737,8 +738,13 @@ export const useMobileStore = create<MobileState>((set, get) => ({
         onTimeUpdate: (t) => set({ currentTime: t }),
         onDurationChange: (d) => set({ duration: d }),
         onPlayStateChange: (p) => set({ isPlaying: p }),
+        onBufferingChange: (b) => set({ isLoadingStream: b }),
         onEnded: () => void get().nextTrack(true),
-        onError: (msg) => set({ isPlaying: false, isLoadingStream: false, error: msg }),
+        onError: (msg) => {
+          set({ isPlaying: false, isLoadingStream: false, error: msg })
+          if (errorClearTimer) clearTimeout(errorClearTimer)
+          errorClearTimer = setTimeout(() => set({ error: null }), 6000)
+        },
         onNext: () => void get().nextTrack(false),
         onPrev: () => void get().prevTrack()
       })

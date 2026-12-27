@@ -25,6 +25,7 @@ interface MediaNotificationPluginApi {
   setEffect: (opts: { speed: number; reverb: number }) => Promise<void>
   setEqBand: (opts: { index: number; db: number }) => Promise<void>
   stop: () => Promise<void>
+  minimizeApp: () => Promise<void>
   addListener(
     eventName: 'mediaAction',
     cb: (data: { action: string }) => void
@@ -36,6 +37,7 @@ interface MediaNotificationPluginApi {
       currentTime?: number
       duration?: number
       playing?: boolean
+      buffering?: boolean
       message?: string
     }) => void
   ): Promise<PluginListenerHandle>
@@ -49,6 +51,7 @@ export interface EngineCallbacks {
   onTimeUpdate: (time: number) => void
   onDurationChange: (duration: number) => void
   onPlayStateChange: (playing: boolean) => void
+  onBufferingChange?: (buffering: boolean) => void
   onEnded: () => void
   onError: (msg: string) => void
   onNext?: () => void
@@ -147,6 +150,8 @@ class MobileAudioEngine {
           if (typeof ev.duration === 'number' && ev.duration > 0) this.callbacks?.onDurationChange(ev.duration)
         } else if (ev.type === 'playStateChange') {
           this.callbacks?.onPlayStateChange(Boolean(ev.playing))
+        } else if (ev.type === 'buffering') {
+          this.callbacks?.onBufferingChange?.(Boolean(ev.buffering))
         } else if (ev.type === 'ended') {
           this.callbacks?.onEnded()
         } else if (ev.type === 'error') {
@@ -367,6 +372,12 @@ class MobileAudioEngine {
 
   public getSpeed(): number {
     return this.speed
+  }
+
+  public minimizeApp(): void {
+    if (Capacitor.isNativePlatform()) {
+      void MediaNotification.minimizeApp().catch(() => {})
+    }
   }
 }
 
