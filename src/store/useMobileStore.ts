@@ -342,6 +342,7 @@ interface MobileState {
   deletePlaylist: (id: string) => void
   addTrackToPlaylist: (playlistId: string, track: TrackItem) => void
   removeTrackFromPlaylist: (playlistId: string, trackKey: string) => void
+  reorderPlaylistTrack: (playlistId: string, fromIdx: number, toIdx: number) => void
   syncWithCloud: (mode?: 'merge' | 'push') => Promise<boolean>
   adjustLyricOffset: (delta: number) => void
   resetLyricOffset: () => void
@@ -580,6 +581,39 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const updated = get().playlists.map((pl) => {
       if (pl.id !== playlistId) return pl
       return { ...pl, tracks: pl.tracks.filter((t) => t.key !== trackKey) }
+    })
+    savePlaylists(updated)
+    set((s) => {
+      const target = updated.find((p) => p.id === playlistId)
+      return {
+        playlists: updated,
+        openMix:
+          s.openMix && s.openMix.id === playlistId && target
+            ? {
+                ...s.openMix,
+                tracks: target.tracks,
+                track_count: target.tracks.length,
+                covers: target.tracks.map((x) => x.cover_url || '').filter(Boolean).slice(0, 4)
+              }
+            : s.openMix
+      }
+    })
+    if (pushSyncTimer) clearTimeout(pushSyncTimer)
+    pushSyncTimer = setTimeout(() => void get().syncWithCloud('push'), 1500)
+  },
+
+  reorderPlaylistTrack: (playlistId, fromIdx, toIdx) => {
+    const updated = get().playlists.map((pl) => {
+      if (pl.id !== playlistId) return pl
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= pl.tracks.length || toIdx >= pl.tracks.length) {
+        return pl
+      }
+      if (fromIdx === toIdx) return pl
+      const next = [...pl.tracks]
+      const [moved] = next.splice(fromIdx, 1)
+      if (!moved) return pl
+      next.splice(toIdx, 0, moved)
+      return { ...pl, tracks: next }
     })
     savePlaylists(updated)
     set((s) => {

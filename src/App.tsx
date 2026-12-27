@@ -2,7 +2,10 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
+  ArrowUpDown,
   Check,
+  ChevronDown,
+  ChevronUp,
   Disc3,
   Download,
   ExternalLink,
@@ -71,13 +74,23 @@ const TrackRow = memo(function TrackRow({
   list,
   rank,
   onAddToPlaylist,
-  onRemoveFromPlaylist
+  onRemoveFromPlaylist,
+  onMoveUp,
+  onMoveDown,
+  moveUpDisabled,
+  moveDownDisabled,
+  reorderMode = false
 }: {
   track: TrackItem
   list: TrackItem[]
   rank?: number
   onAddToPlaylist?: (track: TrackItem) => void
   onRemoveFromPlaylist?: (trackKey: string) => void
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+  moveUpDisabled?: boolean
+  moveDownDisabled?: boolean
+  reorderMode?: boolean
 }): React.JSX.Element {
   const currentTrack = useMobileStore((s) => s.currentTrack)
   const isPlaying = useMobileStore((s) => s.isPlaying)
@@ -145,55 +158,80 @@ const TrackRow = memo(function TrackRow({
         </div>
       </button>
 
-      <button
-        type="button"
-        onClick={() => {
-          if (isOffline) void removeOfflineTrack(track.key)
-          else void downloadTrackOffline(track)
-        }}
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-          isOffline ? 'text-emerald-400' : 'text-zinc-500 active:bg-white/10 active:text-white'
-        }`}
-        aria-label="Offline"
-      >
-        {isDownloading ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
-        ) : isOffline ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Download className="h-3.5 w-3.5" />
-        )}
-      </button>
-      {onAddToPlaylist && (
-        <button
-          type="button"
-          onClick={() => onAddToPlaylist(track)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-white/10 active:text-white"
-          aria-label="Add to playlist"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
+      {reorderMode ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            disabled={moveUpDisabled}
+            onClick={onMoveUp}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200 active:bg-violet-500/30 disabled:opacity-25"
+            aria-label="Move up"
+          >
+            <ChevronUp className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            disabled={moveDownDisabled}
+            onClick={onMoveDown}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200 active:bg-violet-500/30 disabled:opacity-25"
+            aria-label="Move down"
+          >
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              if (isOffline) void removeOfflineTrack(track.key)
+              else void downloadTrackOffline(track)
+            }}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+              isOffline ? 'text-emerald-400' : 'text-zinc-500 active:bg-white/10 active:text-white'
+            }`}
+            aria-label="Offline"
+          >
+            {isDownloading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
+            ) : isOffline ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {onAddToPlaylist && (
+            <button
+              type="button"
+              onClick={() => onAddToPlaylist(track)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-white/10 active:text-white"
+              aria-label="Add to playlist"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          )}
+          {onRemoveFromPlaylist && (
+            <button
+              type="button"
+              onClick={() => onRemoveFromPlaylist(track.key)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-rose-500/15 active:text-rose-300"
+              aria-label="Remove"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleFavorite(track)}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              isFav ? 'text-rose-400' : 'text-zinc-500'
+            }`}
+            aria-label="Favorite"
+          >
+            <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+          </button>
+        </>
       )}
-      {onRemoveFromPlaylist && (
-        <button
-          type="button"
-          onClick={() => onRemoveFromPlaylist(track.key)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 active:bg-rose-500/15 active:text-rose-300"
-          aria-label="Remove"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => toggleFavorite(track)}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-          isFav ? 'text-rose-400' : 'text-zinc-500'
-        }`}
-        aria-label="Favorite"
-      >
-        <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
-      </button>
     </div>
   )
 })
@@ -321,9 +359,14 @@ export function App(): React.JSX.Element {
   const deletePlaylist = useMobileStore((s) => s.deletePlaylist)
   const addTrackToPlaylist = useMobileStore((s) => s.addTrackToPlaylist)
   const removeTrackFromPlaylist = useMobileStore((s) => s.removeTrackFromPlaylist)
+  const reorderPlaylistTrack = useMobileStore((s) => s.reorderPlaylistTrack)
   const playTrack = useMobileStore((s) => s.playTrack)
   const clearError = useMobileStore((s) => s.clearError)
 
+  const [reorderingPlaylist, setReorderingPlaylist] = useState(false)
+  useEffect(() => {
+    setReorderingPlaylist(false)
+  }, [openMix?.id])
   const [homeFeedTab, setHomeFeedTab] = useState<'recs' | 'charts'>('recs')
   const [libMode, setLibMode] = useState<'pc' | 'fav' | 'playlists' | 'offline' | 'hist' | 'import'>('pc')
   const [librarySearch, setLibrarySearch] = useState('')
@@ -630,12 +673,33 @@ export function App(): React.JSX.Element {
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setOpenMix(null)}
+                    onClick={() => {
+                      setReorderingPlaylist(false)
+                      setOpenMix(null)
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>{t.back}</span>
                   </button>
+                  {openMix.id.startsWith('pl-') && openMix.tracks.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setReorderingPlaylist((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                        reorderingPlaylist
+                          ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100'
+                          : 'border-violet-400/30 bg-violet-500/15 text-violet-100'
+                      }`}
+                    >
+                      {reorderingPlaylist ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <ArrowUpDown className="h-3.5 w-3.5" />
+                      )}
+                      <span>{reorderingPlaylist ? t.doneBtn : t.reorderBtn}</span>
+                    </button>
+                  )}
                   {!openMix.id.startsWith('imp-') && !openMix.id.startsWith('pl-') && (
                     <button
                       type="button"
@@ -674,6 +738,11 @@ export function App(): React.JSX.Element {
                       track={tr}
                       list={openMix.tracks}
                       rank={idx + 1}
+                      reorderMode={reorderingPlaylist && openMix.id.startsWith('pl-')}
+                      moveUpDisabled={idx === 0}
+                      moveDownDisabled={idx === openMix.tracks.length - 1}
+                      onMoveUp={() => reorderPlaylistTrack(openMix.id, idx, idx - 1)}
+                      onMoveDown={() => reorderPlaylistTrack(openMix.id, idx, idx + 1)}
                       onAddToPlaylist={setPickerTrack}
                       onRemoveFromPlaylist={
                         openMix.id.startsWith('pl-')
