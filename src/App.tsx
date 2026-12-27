@@ -348,7 +348,9 @@ export function App(): React.JSX.Element {
   const mainRef = useRef<HTMLElement | null>(null)
   const localFileInputRef = useRef<HTMLInputElement | null>(null)
   const pullStartYRef = useRef<number | null>(null)
-  const [pullY, setPullY] = useState(0)
+  const pullValRef = useRef(0)
+  const pullBoxRef = useRef<HTMLDivElement | null>(null)
+  const pullLabelRef = useRef<HTMLSpanElement | null>(null)
   const [pullRefreshing, setPullRefreshing] = useState(false)
 
   const suggestedTracks = useMemo(() => {
@@ -381,25 +383,45 @@ export function App(): React.JSX.Element {
     if (startY === null || pullRefreshing) return
     const curY = e.touches[0]?.clientY ?? startY
     const delta = curY - startY
-    if (delta > 0 && (mainRef.current?.scrollTop ?? 0) <= 0) {
-      setPullY(Math.min(88, Math.round(delta * 0.5)))
-    } else {
-      setPullY(0)
+    const next = delta > 0 && (mainRef.current?.scrollTop ?? 0) <= 0 ? Math.min(84, Math.round(delta * 0.45)) : 0
+    if (next === pullValRef.current) return
+    pullValRef.current = next
+    if (pullBoxRef.current) {
+      pullBoxRef.current.style.height = `${next}px`
+      pullBoxRef.current.style.opacity = next > 4 ? '1' : '0'
+    }
+    if (pullLabelRef.current) {
+      pullLabelRef.current.textContent = next >= 56 ? t.releaseToRefresh : t.pullToRefresh
     }
   }
 
   const handleTouchEnd = (): void => {
-    const released = pullY
+    const released = pullValRef.current
     pullStartYRef.current = null
-    if (released >= 58 && !pullRefreshing && tab === 'home' && !openMix) {
+    if (released >= 56 && !pullRefreshing && tab === 'home' && !openMix) {
       setPullRefreshing(true)
-      setPullY(52)
+      pullValRef.current = 44
+      if (pullBoxRef.current) {
+        pullBoxRef.current.style.height = '44px'
+        pullBoxRef.current.style.opacity = '1'
+      }
+      if (pullLabelRef.current) {
+        pullLabelRef.current.textContent = t.refreshing
+      }
       void Promise.allSettled([loadWave(waveMood, true), loadMixes(true), loadCharts(chartRegion)]).finally(() => {
         setPullRefreshing(false)
-        setPullY(0)
+        pullValRef.current = 0
+        if (pullBoxRef.current) {
+          pullBoxRef.current.style.height = '0px'
+          pullBoxRef.current.style.opacity = '0'
+        }
       })
     } else {
-      setPullY(0)
+      pullValRef.current = 0
+      if (pullBoxRef.current) {
+        pullBoxRef.current.style.height = '0px'
+        pullBoxRef.current.style.opacity = '0'
+      }
     }
   }
 
@@ -547,19 +569,16 @@ export function App(): React.JSX.Element {
         onTouchEnd={handleTouchEnd}
         className="no-scrollbar flex-1 overflow-y-auto px-4 pb-40"
       >
-        {tab === 'home' && !openMix && (pullY > 6 || pullRefreshing) && (
+        {tab === 'home' && !openMix && (
           <div
-            className="flex items-center justify-center overflow-hidden transition-[height] duration-150"
-            style={{ height: pullRefreshing ? 44 : Math.min(54, pullY) }}
+            ref={pullBoxRef}
+            style={{ height: pullRefreshing ? 44 : 0, opacity: pullRefreshing ? 1 : 0 }}
+            className="flex items-center justify-center overflow-hidden transition-[height,opacity] duration-150"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-[11px] font-semibold text-violet-100">
               <RefreshCw className={`h-3.5 w-3.5 ${pullRefreshing ? 'animate-spin' : ''}`} />
-              <span>
-                {pullRefreshing
-                  ? t.refreshing
-                  : pullY >= 58
-                    ? t.releaseToRefresh
-                    : t.pullToRefresh}
+              <span ref={pullLabelRef}>
+                {pullRefreshing ? t.refreshing : t.pullToRefresh}
               </span>
             </div>
           </div>

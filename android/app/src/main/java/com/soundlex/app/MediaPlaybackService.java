@@ -5,31 +5,31 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
 import android.media.audiofx.EnvironmentalReverb;
 import android.media.audiofx.Equalizer;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 
 import com.getcapacitor.JSObject;
 
@@ -39,7 +39,7 @@ import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MediaPlaybackService extends Service implements AudioManager.OnAudioFocusChangeListener {
+public class MediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "soundlex_playback";
     public static final int NOTIF_ID = 4107;
 
@@ -56,16 +56,11 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
     public static final String ACTION_NEXT = "com.soundlex.app.action.NEXT";
 
     private MediaSessionCompat mediaSession;
-    private PowerManager.WakeLock wakeLock;
-    private WifiManager.WifiLock wifiLock;
-    private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
-
-    private MediaPlayer mediaPlayer;
+    private ExoPlayer exoPlayer;
     private Equalizer nativeEq;
     private EnvironmentalReverb nativeReverb;
+    private int attachedAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
     private boolean nativeMode = false;
-    private boolean isPrepared = false;
     private float effectSpeed = 1.0f;
     private int effectReverb = 0;
     private final float[] eqBandsDb = new float[]{0f, 0f, 0f, 0f, 0f};
@@ -84,21 +79,17 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
     private final Runnable progressTicker = new Runnable() {
         @Override
         public void run() {
-            if (nativeMode && mediaPlayer != null && isPrepared) {
-                try {
-                    if (mediaPlayer.isPlaying()) {
-                        currentPositionMs = Math.max(0L, mediaPlayer.getCurrentPosition());
-                        long dur = Math.max(0L, mediaPlayer.getDuration());
-                        if (dur > 0) currentDurationMs = dur;
-                        JSObject payload = new JSObject();
-                        payload.put("currentTime", currentPositionMs / 1000.0);
-                        payload.put("duration", currentDurationMs / 1000.0);
-                        MediaNotificationPlugin.emitPlaybackEvent("timeUpdate", payload);
-                        mainHandler.postDelayed(this, 500);
-                        return;
-                    }
-                } catch (Exception ignored) {
+            if (nativeMode && exoPlayer != null && exoPlayer.isPlaying()) {
+                currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
+                long dur = exoPlayer.getDuration();
+                if (dur > 0 && dur != C.TIME_UNSET) {
+                    currentDurationMs = dur;
                 }
+                JSObject payload = new JSObject();
+                payload.put("currentTime", currentPositionMs / 1000.0);
+                payload.put("duration", currentDurationMs / 1000.0);
+                MediaNotificationPlugin.emitPlaybackEvent("timeUpdate", payload);
+                mainHandler.postDelayed(this, 500);
             }
         }
     };
@@ -108,19 +99,17 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
         super.onCreate();
         createChannel();
 
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-
         mediaSession = new MediaSessionCompat(this, "SoundlexMediaSession");
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             @Override
             public void onPlay() {
-                if (nativeMode) playNative();
+                if (nativeMode && exoPlayer != null) exoPlayer.play();
                 else MediaNotificationPlugin.emitMediaAction("play");
             }
 
             @Override
             public void onPause() {
-                if (nativeMode) pauseNative();
+                if (nativeMode && exoPlayer != null) exoPlayer.pause();
                 else MediaNotificationPlugin.emitMediaAction("pause");
             }
 
@@ -135,21 +124,69 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
             }
         });
         mediaSession.setActive(true);
+    }
 
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm != null) {
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Soundlex::MediaPlayback");
-            wakeLock.setReferenceCounted(false);
-        }
+    private void ensureExoPlayer() {
+        if (exoPlayer != null) return;
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
 
-        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        if (wm != null) {
-            int wifiMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-            wifiLock = wm.createWifiLock(wifiMode, "Soundlex::WifiLock");
-            wifiLock.setReferenceCounted(false);
-        }
+        exoPlayer = new ExoPlayer.Builder(this)
+                .setAudioAttributes(attrs, /* handleAudioFocus= */ true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build();
+
+        exoPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onIsPlayingChanged(boolean playing) {
+                isPlaying = playing;
+                if (playing) {
+                    currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
+                    startTicker();
+                } else {
+                    mainHandler.removeCallbacks(progressTicker);
+                }
+                emitPlayState(playing);
+                pushNotification();
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) {
+                    long dur = exoPlayer.getDuration();
+                    if (dur > 0 && dur != C.TIME_UNSET) {
+                        currentDurationMs = dur;
+                        JSObject durPayload = new JSObject();
+                        durPayload.put("duration", currentDurationMs / 1000.0);
+                        MediaNotificationPlugin.emitPlaybackEvent("durationChange", durPayload);
+                    }
+                    attachAudioEffectsIfNeeded(exoPlayer.getAudioSessionId());
+                    applyNativeEffect();
+                    applyNativeEq();
+                    pushNotification();
+                } else if (playbackState == Player.STATE_ENDED) {
+                    isPlaying = false;
+                    mainHandler.removeCallbacks(progressTicker);
+                    emitPlayState(false);
+                    pushNotification();
+                    MediaNotificationPlugin.emitPlaybackEvent("ended", new JSObject());
+                }
+            }
+
+            @Override
+            public void onPlayerError(@NonNull PlaybackException error) {
+                isPlaying = false;
+                mainHandler.removeCallbacks(progressTicker);
+                emitPlayState(false);
+                JSObject err = new JSObject();
+                err.put("message", "Ошибка потока: " + error.getErrorCodeName());
+                MediaNotificationPlugin.emitPlaybackEvent("error", err);
+                pushNotification();
+            }
+        });
     }
 
     @Override
@@ -161,8 +198,6 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
         switch (action) {
             case ACTION_STOP:
                 releaseNativePlayer();
-                abandonFocus();
-                releaseLocks();
                 stopForeground(true);
                 stopSelf();
                 return START_NOT_STICKY;
@@ -180,13 +215,18 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
                 return START_STICKY;
             }
             case ACTION_PLAY:
-                if (nativeMode) playNative();
+                if (nativeMode && exoPlayer != null) exoPlayer.play();
                 return START_STICKY;
             case ACTION_PAUSE:
-                if (nativeMode) pauseNative();
+                if (nativeMode && exoPlayer != null) exoPlayer.pause();
                 return START_STICKY;
             case ACTION_SEEK:
-                if (nativeMode) seekNative(intent.getLongExtra("positionMs", 0L));
+                if (nativeMode && exoPlayer != null) {
+                    long posMs = Math.max(0L, intent.getLongExtra("positionMs", 0L));
+                    exoPlayer.seekTo(posMs);
+                    currentPositionMs = posMs;
+                    pushNotification();
+                }
                 return START_STICKY;
             case ACTION_SET_EFFECT:
                 effectSpeed = clamp(intent.getFloatExtra("speed", effectSpeed), 0.7f, 1.4f);
@@ -206,9 +246,9 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
                 MediaNotificationPlugin.emitMediaAction("prev");
                 return START_STICKY;
             case ACTION_TOGGLE:
-                if (nativeMode) {
-                    if (isPlaying) pauseNative();
-                    else playNative();
+                if (nativeMode && exoPlayer != null) {
+                    if (exoPlayer.isPlaying()) exoPlayer.pause();
+                    else exoPlayer.play();
                 } else {
                     MediaNotificationPlugin.emitMediaAction("toggle");
                 }
@@ -227,8 +267,6 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
                     isPlaying = intent.getBooleanExtra("isPlaying", false);
                     currentDurationMs = intent.getLongExtra("durationMs", 0L);
                     currentPositionMs = intent.getLongExtra("positionMs", 0L);
-                    if (isPlaying) acquireLocks();
-                    else releaseLocks();
                 }
                 updateArtworkIfChanged(c);
                 pushNotification();
@@ -240,160 +278,53 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
     private void loadAndPlayNative(String url) {
         if (url == null || url.isEmpty()) return;
         nativeMode = true;
-        isPrepared = false;
-        isPlaying = false;
         currentPositionMs = 0L;
-        mainHandler.removeCallbacks(progressTicker);
-        releaseNativePlayer();
-
-        requestFocus();
-        acquireLocks();
+        currentDurationMs = 0L;
+        ensureExoPlayer();
         pushNotification();
 
         try {
-            MediaPlayer mp = new MediaPlayer();
-            mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mp.setDataSource(url);
-
-            mp.setOnPreparedListener(player -> {
-                if (player != mediaPlayer) return;
-                isPrepared = true;
-                currentDurationMs = Math.max(0L, player.getDuration());
-                attachAudioEffects(player);
-                applyNativeEffect();
-                applyNativeEq();
-                player.start();
-                isPlaying = true;
-
-                JSObject durPayload = new JSObject();
-                durPayload.put("duration", currentDurationMs / 1000.0);
-                MediaNotificationPlugin.emitPlaybackEvent("durationChange", durPayload);
-                emitPlayState(true);
-                pushNotification();
-                startTicker();
-            });
-
-            mp.setOnCompletionListener(player -> {
-                if (player != mediaPlayer) return;
-                isPlaying = false;
-                mainHandler.removeCallbacks(progressTicker);
-                emitPlayState(false);
-                pushNotification();
-                MediaNotificationPlugin.emitPlaybackEvent("ended", new JSObject());
-            });
-
-            mp.setOnErrorListener((player, what, extra) -> {
-                if (player != mediaPlayer) return true;
-                isPlaying = false;
-                isPrepared = false;
-                mainHandler.removeCallbacks(progressTicker);
-                releaseLocks();
-                emitPlayState(false);
-                JSObject err = new JSObject();
-                err.put("message", "Ошибка аудиопотока (" + what + ")");
-                MediaNotificationPlugin.emitPlaybackEvent("error", err);
-                pushNotification();
-                return true;
-            });
-
-            mediaPlayer = mp;
-            mp.prepareAsync();
+            exoPlayer.stop();
+            exoPlayer.setMediaItem(MediaItem.fromUri(url));
+            exoPlayer.setPlaybackParameters(new PlaybackParameters(effectSpeed, effectSpeed));
+            exoPlayer.prepare();
+            exoPlayer.play();
         } catch (Exception e) {
             isPlaying = false;
-            isPrepared = false;
-            releaseLocks();
             JSObject err = new JSObject();
-            err.put("message", "Не удалось запустить поток");
+            err.put("message", "Не удалось запустить аудиопоток");
             MediaNotificationPlugin.emitPlaybackEvent("error", err);
             pushNotification();
         }
     }
 
-    private void playNative() {
-        if (mediaPlayer == null || !isPrepared) return;
+    private void attachAudioEffectsIfNeeded(int sessionId) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return;
+        if (sessionId == attachedAudioSessionId) return;
+        releaseEffects();
+        attachedAudioSessionId = sessionId;
         try {
-            requestFocus();
-            acquireLocks();
-            mediaPlayer.start();
-            applyNativeEffect();
-            isPlaying = true;
-            emitPlayState(true);
-            pushNotification();
-            startTicker();
+            nativeEq = new Equalizer(0, sessionId);
+            nativeEq.setEnabled(true);
         } catch (Exception ignored) {
+            nativeEq = null;
         }
-    }
-
-    private void pauseNative() {
-        if (mediaPlayer == null || !isPrepared) return;
         try {
-            if (mediaPlayer.isPlaying()) {
-                mediaPlayer.pause();
-            }
-            currentPositionMs = Math.max(0L, mediaPlayer.getCurrentPosition());
-            isPlaying = false;
-            mainHandler.removeCallbacks(progressTicker);
-            releaseLocks();
-            emitPlayState(false);
-            pushNotification();
+            nativeReverb = new EnvironmentalReverb(0, sessionId);
+            nativeReverb.setDecayTime(1800);
+            nativeReverb.setReverbLevel((short) -1000);
+            nativeReverb.setDensity((short) 800);
+            nativeReverb.setDiffusion((short) 900);
+            nativeReverb.setEnabled(false);
         } catch (Exception ignored) {
-        }
-    }
-
-    private void seekNative(long posMs) {
-        if (mediaPlayer == null || !isPrepared) return;
-        try {
-            long clamped = Math.max(0L, currentDurationMs > 0 ? Math.min(currentDurationMs, posMs) : posMs);
-            mediaPlayer.seekTo((int) clamped);
-            currentPositionMs = clamped;
-            pushNotification();
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void attachAudioEffects(MediaPlayer mp) {
-        try {
-            int sid = mp.getAudioSessionId();
-            if (sid != 0) {
-                try {
-                    nativeEq = new Equalizer(0, sid);
-                    nativeEq.setEnabled(true);
-                } catch (Exception ignored) {
-                    nativeEq = null;
-                }
-                try {
-                    nativeReverb = new EnvironmentalReverb(0, sid);
-                    nativeReverb.setDecayTime(1800);
-                    nativeReverb.setReverbLevel((short) -1000);
-                    nativeReverb.setDensity((short) 800);
-                    nativeReverb.setDiffusion((short) 900);
-                    nativeReverb.setEnabled(false);
-                    mp.attachAuxEffect(nativeReverb.getId());
-                    mp.setAuxEffectSendLevel(0f);
-                } catch (Exception ignored) {
-                    nativeReverb = null;
-                }
-            }
-        } catch (Exception ignored) {
+            nativeReverb = null;
         }
     }
 
     private void applyNativeEffect() {
-        if (mediaPlayer == null || !isPrepared) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (exoPlayer != null) {
             try {
-                boolean wasPlaying = mediaPlayer.isPlaying();
-                PlaybackParams params = mediaPlayer.getPlaybackParams();
-                params.setSpeed(effectSpeed);
-                params.setPitch(effectSpeed);
-                mediaPlayer.setPlaybackParams(params);
-                if (!wasPlaying && mediaPlayer.isPlaying()) {
-                    mediaPlayer.pause();
-                }
+                exoPlayer.setPlaybackParameters(new PlaybackParameters(effectSpeed, effectSpeed));
             } catch (Exception ignored) {
             }
         }
@@ -402,11 +333,7 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
                 boolean enabled = effectReverb > 0;
                 nativeReverb.setEnabled(enabled);
                 if (enabled) {
-                    int decay = 1000 + (effectReverb * 28);
-                    nativeReverb.setDecayTime(Math.min(4000, decay));
-                    mediaPlayer.setAuxEffectSendLevel(Math.min(1.0f, effectReverb / 80.0f));
-                } else {
-                    mediaPlayer.setAuxEffectSendLevel(0f);
+                    nativeReverb.setDecayTime(Math.min(4000, 1000 + (effectReverb * 28)));
                 }
             } catch (Exception ignored) {
             }
@@ -421,7 +348,8 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
             short minMb = range[0];
             short maxMb = range[1];
             for (short b = 0; b < numBands; b++) {
-                int srcIdx = Math.min(eqBandsDb.length - 1, Math.round((b / (float) Math.max(1, numBands - 1)) * (eqBandsDb.length - 1)));
+                int srcIdx = Math.min(eqBandsDb.length - 1,
+                        Math.round((b / (float) Math.max(1, numBands - 1)) * (eqBandsDb.length - 1)));
                 short levelMb = (short) Math.max(minMb, Math.min(maxMb, Math.round(eqBandsDb[srcIdx] * 100f)));
                 nativeEq.setBandLevel(b, levelMb);
             }
@@ -429,8 +357,7 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
         }
     }
 
-    private void releaseNativePlayer() {
-        mainHandler.removeCallbacks(progressTicker);
+    private void releaseEffects() {
         if (nativeEq != null) {
             try { nativeEq.release(); } catch (Exception ignored) {}
             nativeEq = null;
@@ -439,12 +366,16 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
             try { nativeReverb.release(); } catch (Exception ignored) {}
             nativeReverb = null;
         }
-        if (mediaPlayer != null) {
-            try { mediaPlayer.reset(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
-            mediaPlayer = null;
+        attachedAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
+    }
+
+    private void releaseNativePlayer() {
+        mainHandler.removeCallbacks(progressTicker);
+        releaseEffects();
+        if (exoPlayer != null) {
+            try { exoPlayer.release(); } catch (Exception ignored) {}
+            exoPlayer = null;
         }
-        isPrepared = false;
     }
 
     private void startTicker() {
@@ -456,56 +387,6 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
         JSObject payload = new JSObject();
         payload.put("playing", playing);
         MediaNotificationPlugin.emitPlaybackEvent("playStateChange", payload);
-    }
-
-    private void requestFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (focusRequest == null) {
-                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                            .setAudioAttributes(new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                    .build())
-                            .setOnAudioFocusChangeListener(this)
-                            .build();
-                }
-                audioManager.requestAudioFocus(focusRequest);
-            } else {
-                audioManager.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void abandonFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-                audioManager.abandonAudioFocusRequest(focusRequest);
-            } else {
-                audioManager.abandonAudioFocus(this);
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    @Override
-    public void onAudioFocusChange(int focusChange) {
-        if (!nativeMode || mediaPlayer == null || !isPrepared) return;
-        switch (focusChange) {
-            case AudioManager.AUDIOFOCUS_GAIN:
-                try { mediaPlayer.setVolume(1.0f, 1.0f); } catch (Exception ignored) {}
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                try { mediaPlayer.setVolume(0.25f, 0.25f); } catch (Exception ignored) {}
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS:
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                pauseNative();
-                break;
-        }
     }
 
     private void updateArtworkIfChanged(String coverUrl) {
@@ -614,36 +495,6 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
         }
     }
 
-    private void acquireLocks() {
-        try {
-            if (wakeLock != null && !wakeLock.isHeld()) {
-                wakeLock.acquire(4 * 60 * 60 * 1000L);
-            }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (wifiLock != null && !wifiLock.isHeld()) {
-                wifiLock.acquire();
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void releaseLocks() {
-        try {
-            if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
-            }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (wifiLock != null && wifiLock.isHeld()) {
-                wifiLock.release();
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
     private static float clamp(float val, float min, float max) {
         return Math.max(min, Math.min(max, val));
     }
@@ -665,8 +516,6 @@ public class MediaPlaybackService extends Service implements AudioManager.OnAudi
     @Override
     public void onDestroy() {
         releaseNativePlayer();
-        abandonFocus();
-        releaseLocks();
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();
