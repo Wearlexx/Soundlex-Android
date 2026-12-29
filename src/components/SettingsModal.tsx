@@ -164,7 +164,7 @@ export function SettingsModal({
               </button>
 
               <div className="pt-1 text-center text-[11px] text-zinc-500">
-                Soundlex Android v1.0.6 • Cloud DE
+                Soundlex Android v1.0.6 • Сделано Wearlex • Cloud DE
               </div>
             </div>
           </motion.div>
