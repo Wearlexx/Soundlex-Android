@@ -371,7 +371,10 @@ interface MobileState {
   vocalRemoval: number
   setVocalRemoval: (amount: number) => void
   karaokeMode: 'off' | 'loading' | 'instrumental' | 'dsp'
+  karaokeVariant: number
+  karaokeTriedUrls: string[]
   toggleKaraokeMinus: () => Promise<void>
+  nextKaraokeVariant: () => Promise<void>
   setEqBand: (idx: number, db: number) => void
   resetEq: () => void
   toggleFavorite: (track: TrackItem) => void
@@ -442,6 +445,8 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   effect: { preset: 'normal', speed: 1.0, reverb: 0 },
   vocalRemoval: 0,
   karaokeMode: 'off',
+  karaokeVariant: 0,
+  karaokeTriedUrls: [],
   eqBands: [0, 0, 0, 0, 0],
   lyrics: null,
   lyricsLoading: false,
@@ -923,7 +928,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
 
     if (get().karaokeMode !== 'off' || get().vocalRemoval !== 0) {
       mobileAudio.setVocalRemoval(0)
-      set({ karaokeMode: 'off', vocalRemoval: 0 })
+      set({ karaokeMode: 'off', vocalRemoval: 0, karaokeVariant: 0, karaokeTriedUrls: [] })
     }
     try {
       const offlineUrl = await getOfflineBlobUrl(track.key)
@@ -1059,7 +1064,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       const savedSrc = origMap[track.key]
       const resumeAt = st.currentTime
       const wasPlaying = st.isPlaying
-      set({ karaokeMode: 'off', vocalRemoval: 0 })
+      set({ karaokeMode: 'off', vocalRemoval: 0, karaokeVariant: 0, karaokeTriedUrls: [] })
       mobileAudio.setVocalRemoval(0)
       if (savedSrc && st.karaokeMode === 'instrumental') {
         delete origMap[track.key]
@@ -1086,12 +1091,17 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       })
       if (get().currentTrack?.key !== track.key) return
       if (res.ok) {
-        const data = (await res.json()) as { found?: boolean; stream_url?: string }
+        const data = (await res.json()) as { found?: boolean; stream_url?: string; source_url?: string }
         if (data.found && data.stream_url) {
           const fullUrl = data.stream_url.startsWith('http')
             ? data.stream_url
             : `${CLOUD_API_BASE}${data.stream_url}`
-          set({ vocalRemoval: 0, karaokeMode: 'instrumental' })
+          set({
+            vocalRemoval: 0,
+            karaokeMode: 'instrumental',
+            karaokeVariant: 0,
+            karaokeTriedUrls: data.source_url ? [data.source_url] : []
+          })
           mobileAudio.setVocalRemoval(0)
           await mobileAudio.swapSourceUrl(fullUrl, startTime, wasPlaying)
           return
@@ -1104,6 +1114,53 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     if (get().currentTrack?.key !== track.key) return
     set({ vocalRemoval: 1, karaokeMode: 'dsp' })
     mobileAudio.setVocalRemoval(1)
+  },
+
+  nextKaraokeVariant: async () => {
+    const st = get()
+    const track = st.currentTrack
+    if (!track || st.karaokeMode === 'loading') return
+    const nextVariant = st.karaokeVariant + 1
+    const startTime = st.currentTime
+    const wasPlaying = st.isPlaying
+    set({ karaokeMode: 'loading' })
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/discover/resolve-instrumental`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: track.title,
+          artist: track.artist || '',
+          expected_duration: Number(st.duration || track.duration || 0),
+          variant: nextVariant,
+          exclude_urls: st.karaokeTriedUrls
+        })
+      })
+      if (get().currentTrack?.key !== track.key) return
+      if (res.ok) {
+        const data = (await res.json()) as { found?: boolean; stream_url?: string; source_url?: string }
+        if (data.found && data.stream_url) {
+          const fullUrl = data.stream_url.startsWith('http')
+            ? data.stream_url
+            : `${CLOUD_API_BASE}${data.stream_url}`
+          const nextTried = data.source_url ? [...st.karaokeTriedUrls, data.source_url] : st.karaokeTriedUrls
+          set({
+            vocalRemoval: 0,
+            karaokeMode: 'instrumental',
+            karaokeVariant: nextVariant,
+            karaokeTriedUrls: nextTried
+          })
+          mobileAudio.setVocalRemoval(0)
+          await mobileAudio.swapSourceUrl(fullUrl, startTime, wasPlaying)
+          return
+        }
+      }
+    } catch {
+      // Keep current mode
+    }
+    if (get().currentTrack?.key === track.key) {
+      set({ karaokeMode: 'instrumental', karaokeVariant: 0, karaokeTriedUrls: [] })
+    }
   },
 
   setEqBand: (idx, db) => {

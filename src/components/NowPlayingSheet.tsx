@@ -74,6 +74,7 @@ function NowPlayingContent(): React.JSX.Element {
   const resetEq = useMobileStore((s) => s.resetEq)
   const karaokeMode = useMobileStore((s) => s.karaokeMode)
   const toggleKaraokeMinus = useMobileStore((s) => s.toggleKaraokeMinus)
+  const nextKaraokeVariant = useMobileStore((s) => s.nextKaraokeVariant)
   const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
   const playTrack = useMobileStore((s) => s.playTrack)
   const adjustLyricOffset = useMobileStore((s) => s.adjustLyricOffset)
@@ -613,6 +614,16 @@ function NowPlayingContent(): React.JSX.Element {
                                     : '🎤 Минус'}
                             </span>
                           </button>
+                          {karaokeMode === 'instrumental' && (
+                            <button
+                              type="button"
+                              onClick={() => void nextKaraokeVariant()}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-100"
+                              title="Попробовать другой минус"
+                            >
+                              <span>🔄</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={lyricsLoading}
