@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { supabase } from '../services/supabase'
 import {
+  CLOUD_API_BASE,
   fetchCharts,
   fetchCloudHealth,
   fetchLyrics,
@@ -369,6 +370,8 @@ interface MobileState {
   setEffectParams: (speed: number, reverb: number) => void
   vocalRemoval: number
   setVocalRemoval: (amount: number) => void
+  karaokeMode: 'off' | 'loading' | 'instrumental' | 'dsp'
+  toggleKaraokeMinus: () => Promise<void>
   setEqBand: (idx: number, db: number) => void
   resetEq: () => void
   toggleFavorite: (track: TrackItem) => void
@@ -438,6 +441,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
 
   effect: { preset: 'normal', speed: 1.0, reverb: 0 },
   vocalRemoval: 0,
+  karaokeMode: 'off',
   eqBands: [0, 0, 0, 0, 0],
   lyrics: null,
   lyricsLoading: false,
@@ -917,6 +921,10 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       lyricExcludeIds: []
     })
 
+    if (get().karaokeMode !== 'off' || get().vocalRemoval !== 0) {
+      mobileAudio.setVocalRemoval(0)
+      set({ karaokeMode: 'off', vocalRemoval: 0 })
+    }
     try {
       const offlineUrl = await getOfflineBlobUrl(track.key)
       if (offlineUrl) {
@@ -1037,6 +1045,65 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     const clamped = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
     mobileAudio.setVocalRemoval(clamped)
     set({ vocalRemoval: clamped })
+  },
+
+  toggleKaraokeMinus: async () => {
+    const st = get()
+    const track = st.currentTrack
+    if (!track || st.karaokeMode === 'loading') return
+
+    const origMap = (
+      (window as unknown as { __sxMobileOrigAudio?: Record<string, string> }).__sxMobileOrigAudio ??= {}
+    )
+    if (st.karaokeMode !== 'off') {
+      const savedSrc = origMap[track.key]
+      const resumeAt = st.currentTime
+      const wasPlaying = st.isPlaying
+      set({ karaokeMode: 'off', vocalRemoval: 0 })
+      mobileAudio.setVocalRemoval(0)
+      if (savedSrc && st.karaokeMode === 'instrumental') {
+        delete origMap[track.key]
+        await mobileAudio.swapSourceUrl(savedSrc, resumeAt, wasPlaying)
+      }
+      return
+    }
+
+    const startTime = st.currentTime
+    const wasPlaying = st.isPlaying
+    const curSrc = mobileAudio.getCurrentSrc()
+    if (curSrc) origMap[track.key] = curSrc
+    set({ karaokeMode: 'loading' })
+
+    try {
+      const res = await fetch(`${CLOUD_API_BASE}/api/discover/resolve-instrumental`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: track.title,
+          artist: track.artist || '',
+          expected_duration: Number(st.duration || track.duration || 0)
+        })
+      })
+      if (get().currentTrack?.key !== track.key) return
+      if (res.ok) {
+        const data = (await res.json()) as { found?: boolean; stream_url?: string }
+        if (data.found && data.stream_url) {
+          const fullUrl = data.stream_url.startsWith('http')
+            ? data.stream_url
+            : `${CLOUD_API_BASE}${data.stream_url}`
+          set({ vocalRemoval: 0, karaokeMode: 'instrumental' })
+          mobileAudio.setVocalRemoval(0)
+          await mobileAudio.swapSourceUrl(fullUrl, startTime, wasPlaying)
+          return
+        }
+      }
+    } catch {
+      // Fall through to Mid-Side DSP
+    }
+
+    if (get().currentTrack?.key !== track.key) return
+    set({ vocalRemoval: 1, karaokeMode: 'dsp' })
+    mobileAudio.setVocalRemoval(1)
   },
 
   setEqBand: (idx, db) => {

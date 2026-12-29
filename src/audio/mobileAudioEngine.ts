@@ -434,6 +434,42 @@ class MobileAudioEngine {
     }
   }
 
+  public getCurrentSrc(): string {
+    return this.audio.src || ''
+  }
+
+  public async swapSourceUrl(url: string, startTime: number, autoplay: boolean): Promise<void> {
+    if (!url) return
+    this.ensureDsp()
+    const targetTime = Math.max(0, Number.isFinite(startTime) ? startTime : 0)
+    this.audio.src = url
+    ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
+    this.audio.playbackRate = this.speed
+    await new Promise<void>((resolve) => {
+      const done = (): void => {
+        this.audio.removeEventListener('loadedmetadata', done)
+        this.audio.removeEventListener('canplay', done)
+        this.audio.removeEventListener('error', done)
+        resolve()
+      }
+      this.audio.addEventListener('loadedmetadata', done, { once: true })
+      this.audio.addEventListener('canplay', done, { once: true })
+      this.audio.addEventListener('error', done, { once: true })
+      this.audio.load()
+      setTimeout(done, 5000)
+    })
+    try {
+      if (targetTime > 0 && (!Number.isFinite(this.audio.duration) || targetTime < this.audio.duration)) {
+        this.audio.currentTime = targetTime
+      }
+    } catch {
+      // Ignore
+    }
+    if (autoplay) {
+      await this.audio.play().catch(() => {})
+    }
+  }
+
   public setEqBand(index: number, gainDb: number): void {
     const clamped = Math.max(-10, Math.min(10, gainDb))
     this.eqBands[index] = clamped

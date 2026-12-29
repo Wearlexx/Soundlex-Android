@@ -72,8 +72,8 @@ function NowPlayingContent(): React.JSX.Element {
   const setEffectParams = useMobileStore((s) => s.setEffectParams)
   const setEqBand = useMobileStore((s) => s.setEqBand)
   const resetEq = useMobileStore((s) => s.resetEq)
-  const vocalRemoval = useMobileStore((s) => s.vocalRemoval)
-  const setVocalRemoval = useMobileStore((s) => s.setVocalRemoval)
+  const karaokeMode = useMobileStore((s) => s.karaokeMode)
+  const toggleKaraokeMinus = useMobileStore((s) => s.toggleKaraokeMinus)
   const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
   const playTrack = useMobileStore((s) => s.playTrack)
   const adjustLyricOffset = useMobileStore((s) => s.adjustLyricOffset)
@@ -593,14 +593,25 @@ function NowPlayingContent(): React.JSX.Element {
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setVocalRemoval(vocalRemoval > 0.1 ? 0 : 1)}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                              vocalRemoval > 0.1
-                                ? 'border-fuchsia-400/50 bg-fuchsia-500/25 text-fuchsia-100'
-                                : 'border-white/10 bg-white/[0.06] text-zinc-200'
+                            disabled={karaokeMode === 'loading'}
+                            onClick={() => void toggleKaraokeMinus()}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                              karaokeMode === 'instrumental'
+                                ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                                : karaokeMode === 'dsp'
+                                  ? 'border-fuchsia-400/50 bg-fuchsia-500/25 text-fuchsia-100'
+                                  : 'border-white/10 bg-white/[0.06] text-zinc-200'
                             }`}
                           >
-                            <span>🎤 {vocalRemoval > 0.1 ? 'Минус ВКЛ' : 'Минус'}</span>
+                            <span>
+                              {karaokeMode === 'loading'
+                                ? '⏳ Поиск...'
+                                : karaokeMode === 'instrumental'
+                                  ? '🎤 Минус (Инстр.)'
+                                  : karaokeMode === 'dsp'
+                                    ? '🎤 Минус (DSP)'
+                                    : '🎤 Минус'}
+                            </span>
                           </button>
                           <button
                             type="button"
