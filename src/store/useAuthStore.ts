@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { create } from 'zustand'
 import {
   SOCIAL_AUTH_FUNCTION_URL,
@@ -99,6 +100,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   init: async () => {
     try {
+      // Handle OAuth PKCE callback (?code=...) on web / Telegram Mini App
+      if (!Capacitor.isNativePlatform()) {
+        const params = new URLSearchParams(window.location.search)
+        const code = params.get('code')
+        if (code) {
+          await supabase.auth.exchangeCodeForSession(code).catch(() => {})
+          window.history.replaceState({}, '', window.location.pathname + window.location.hash)
+        }
+      }
       const { data } = await supabase.auth.getSession()
       const uid = data.session?.user?.id
       if (!uid) {
@@ -304,12 +314,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signInWithOAuth: async (provider) => {
     set({ error: null })
     try {
+      const isNative = Capacitor.isNativePlatform()
+      const redirectTo = isNative
+        ? 'soundlex://auth/callback'
+        : `${window.location.origin}${window.location.pathname}`
+
       if (provider === 'google' || provider === 'discord') {
-        // Open OAuth URL in system browser so installed Discord / Google apps hand off automatically via Android App Links
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider,
           options: {
-            redirectTo: 'soundlex://auth/callback',
+            redirectTo,
             skipBrowserRedirect: true
           }
         })
@@ -317,22 +331,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           set({ error: error?.message || `Не удалось открыть вход через ${provider}` })
           return
         }
-        window.open(data.url, '_system')
+        if (isNative) {
+          window.open(data.url, '_system')
+        } else {
+          window.location.href = data.url
+        }
         return
       }
 
-      // Yandex / VK via Soundlex social-auth edge function (uses system browser -> hands off to installed VK/Yandex app)
+      // Yandex / VK via Soundlex social-auth edge function
       const initRes = await fetch(`${SOCIAL_AUTH_FUNCTION_URL}/${provider}/start`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           apikey: SUPABASE_PUBLISHABLE_KEY
         },
-        body: JSON.stringify({ mode: 'login', redirect_to: 'soundlex://auth/callback' })
+        body: JSON.stringify({ mode: 'login', redirect_to: redirectTo })
       })
       const initData = (await initRes.json().catch(() => ({}))) as { url?: string; error?: string }
       if (initData.url) {
-        window.open(initData.url, '_system')
+        if (isNative) {
+          window.open(initData.url, '_system')
+        } else {
+          window.location.href = initData.url
+        }
       } else {
         set({ error: initData.error || `Для ${provider.toUpperCase()} используйте вход по @username или Telegram` })
       }
