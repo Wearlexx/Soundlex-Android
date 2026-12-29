@@ -588,7 +588,7 @@ export function App(): React.JSX.Element {
       {/* Top Status Bar with RU/EN Language Switcher */}
       <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2">
         <div className="flex items-center gap-2.5">
-          <img src="/icon.png" alt="Soundlex" className="h-8 w-8 rounded-xl shadow-lg" />
+          <img src={`${import.meta.env.BASE_URL}icon.png`} alt="Soundlex" className="h-8 w-8 rounded-xl shadow-lg" />
           <div>
             <div className="text-sm leading-tight font-bold tracking-tight">Soundlex</div>
             <div className="text-[10px] text-zinc-400">
