@@ -87,11 +87,45 @@ function NowPlayingContent(): React.JSX.Element {
   const [dragTime, setDragTime] = useState<number | null>(null)
   const activeLineRef = useRef<HTMLDivElement | null>(null)
 
-  const effectiveTime = currentTime + lyricOffset
+  const anchorTimeRef = useRef(currentTime)
+  const anchorWallRef = useRef(performance.now())
+  const [liveTime, setLiveTime] = useState(currentTime + lyricOffset)
+
+  useEffect(() => {
+    anchorTimeRef.current = currentTime
+    anchorWallRef.current = performance.now()
+    setLiveTime(currentTime + lyricOffset)
+  }, [currentTime, lyricOffset])
+
+  useEffect(() => {
+    if (!isPlaying || drawer !== 'lyrics') return
+    let rafId = 0
+    const tick = (): void => {
+      const elapsedSec = (performance.now() - anchorWallRef.current) / 1000
+      setLiveTime(Math.max(0, anchorTimeRef.current + elapsedSec * (effect.speed || 1) + lyricOffset))
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [isPlaying, drawer, effect.speed, lyricOffset])
+
   const activeLyricIdx =
     lyrics?.synced && lyrics.lines.length > 0
-      ? lyrics.lines.reduce((acc, line, i) => (line.time <= effectiveTime ? i : acc), 0)
+      ? lyrics.lines.reduce((acc, line, i) => (line.time <= liveTime ? i : acc), -1)
       : -1
+
+  let activeSweepPct = 0
+  if (lyrics?.synced && activeLyricIdx >= 0 && lyrics.lines[activeLyricIdx]) {
+    const start = lyrics.lines[activeLyricIdx].time
+    const nextTime =
+      activeLyricIdx + 1 < lyrics.lines.length
+        ? lyrics.lines[activeLyricIdx + 1].time
+        : duration > start
+          ? duration
+          : start + 5
+    const vocalSpan = Math.min(Math.max(0.6, nextTime - start), 7.5)
+    activeSweepPct = Math.round(Math.max(0, Math.min(1, (liveTime - start) / vocalSpan)) * 1000) / 10
+  }
 
   const plainLines =
     lyrics?.found && !lyrics.synced && lyrics.plain_lyrics
@@ -594,20 +628,37 @@ function NowPlayingContent(): React.JSX.Element {
                             <span>{t.searchingLyrics}</span>
                           </div>
                         ) : lyrics?.found && lyrics.synced && lyrics.lines.length > 0 ? (
-                          lyrics.lines.map((line, i) => (
-                            <div
-                              key={`${line.time}-${i}`}
-                              ref={i === activeLyricIdx ? activeLineRef : undefined}
-                              onClick={() => seek(Math.max(0, line.time - lyricOffset))}
-                              className={`cursor-pointer text-sm leading-snug transition-all ${
-                                i === activeLyricIdx
-                                  ? 'scale-[1.04] font-bold text-white'
-                                  : 'text-zinc-400/75'
-                              }`}
-                            >
-                              {line.text || '•'}
-                            </div>
-                          ))
+                          lyrics.lines.map((line, i) => {
+                            const isActive = i === activeLyricIdx
+                            const isPast = i < activeLyricIdx
+                            return (
+                              <div
+                                key={`${line.time}-${i}`}
+                                ref={isActive ? activeLineRef : undefined}
+                                onClick={() => seek(Math.max(0, line.time - lyricOffset))}
+                                className={`cursor-pointer leading-snug transition-all duration-200 ${
+                                  isActive
+                                    ? 'scale-[1.06] text-base font-extrabold'
+                                    : isPast
+                                      ? 'text-sm text-zinc-400/55'
+                                      : 'text-sm text-zinc-400/80'
+                                }`}
+                                style={
+                                  isActive
+                                    ? {
+                                        backgroundImage: `linear-gradient(90deg, #ffffff ${activeSweepPct}%, rgba(196,181,253,0.45) ${Math.min(100, activeSweepPct + 8)}%)`,
+                                        WebkitBackgroundClip: 'text',
+                                        WebkitTextFillColor: 'transparent',
+                                        backgroundClip: 'text',
+                                        filter: 'drop-shadow(0 0 12px rgba(167,139,250,0.45))'
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {line.text || '•'}
+                              </div>
+                            )
+                          })
                         ) : plainLines.length > 0 ? (
                           plainLines.map((line, i) => (
                             <div key={i} className="text-sm leading-snug text-zinc-300">
