@@ -367,6 +367,8 @@ interface MobileState {
   cycleRepeat: () => void
   setEffectPreset: (preset: 'normal' | 'slowed' | 'nightcore') => void
   setEffectParams: (speed: number, reverb: number) => void
+  vocalRemoval: number
+  setVocalRemoval: (amount: number) => void
   setEqBand: (idx: number, db: number) => void
   resetEq: () => void
   toggleFavorite: (track: TrackItem) => void
@@ -435,6 +437,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
   error: null,
 
   effect: { preset: 'normal', speed: 1.0, reverb: 0 },
+  vocalRemoval: 0,
   eqBands: [0, 0, 0, 0, 0],
   lyrics: null,
   lyricsLoading: false,
@@ -1028,6 +1031,12 @@ export const useMobileStore = create<MobileState>((set, get) => ({
     else if (Math.abs(s - 1.22) < 0.005 && r === 5) preset = 'nightcore'
     mobileAudio.setEffect(s, r)
     set({ effect: { preset, speed: s, reverb: r } })
+  },
+
+  setVocalRemoval: (amount) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
+    mobileAudio.setVocalRemoval(clamped)
+    set({ vocalRemoval: clamped })
   },
 
   setEqBand: (idx, db) => {

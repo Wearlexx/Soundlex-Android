@@ -63,12 +63,16 @@ class MobileAudioEngine {
   private ctx: AudioContext | null = null
   private eqFilters: BiquadFilterNode[] = []
   private lastFilterNode: AudioNode | null = null
+  private vocalOutNode: GainNode | null = null
+  private vocalNormalGain: GainNode | null = null
+  private vocalMinusGain: GainNode | null = null
   private convolverNode: ConvolverNode | null = null
   private convolverConnected = false
   private dryGain: GainNode | null = null
   private wetGain: GainNode | null = null
   private speed = 1.0
   private reverb = 0
+  private vocalRemoval = 0
   private eqBands = [0, 0, 0, 0, 0]
   private callbacks: EngineCallbacks | null = null
   private currentTrack: TrackItem | null = null
@@ -214,9 +218,51 @@ class MobileAudioEngine {
       }
       convolver.buffer = buf
 
+      // Vocal minus stage (Mid-Side center cancellation + sub-bass preservation)
+      const vocalOut = ctx.createGain()
+      const vocalNormal = ctx.createGain()
+      const vocalMinus = ctx.createGain()
+      vocalNormal.gain.value = 1 - this.vocalRemoval
+      vocalMinus.gain.value = this.vocalRemoval
+
+      node.connect(vocalNormal)
+      vocalNormal.connect(vocalOut)
+
+      const splitter = ctx.createChannelSplitter(2)
+      const sideSum = ctx.createGain()
+      const invertR = ctx.createGain()
+      invertR.gain.value = -1
+      const sideHighpass = ctx.createBiquadFilter()
+      sideHighpass.type = 'highpass'
+      sideHighpass.frequency.value = 180
+      sideHighpass.Q.value = 0.7
+      const sideBoost = ctx.createGain()
+      sideBoost.gain.value = 1.25
+
+      const bassLowpass = ctx.createBiquadFilter()
+      bassLowpass.type = 'lowpass'
+      bassLowpass.frequency.value = 220
+      bassLowpass.Q.value = 0.7
+      const bassGain = ctx.createGain()
+      bassGain.gain.value = 0.85
+
+      node.connect(splitter)
+      splitter.connect(sideSum, 0)
+      splitter.connect(invertR, 1)
+      invertR.connect(sideSum)
+      sideSum.connect(sideHighpass)
+      sideHighpass.connect(sideBoost)
+      sideBoost.connect(vocalMinus)
+
+      node.connect(bassLowpass)
+      bassLowpass.connect(bassGain)
+      bassGain.connect(vocalMinus)
+
+      vocalMinus.connect(vocalOut)
+
       const dryGain = ctx.createGain()
       const wetGain = ctx.createGain()
-      node.connect(dryGain)
+      vocalOut.connect(dryGain)
       dryGain.connect(ctx.destination)
       convolver.connect(wetGain)
       wetGain.connect(ctx.destination)
@@ -224,6 +270,9 @@ class MobileAudioEngine {
       this.ctx = ctx
       this.eqFilters = filters
       this.lastFilterNode = node
+      this.vocalOutNode = vocalOut
+      this.vocalNormalGain = vocalNormal
+      this.vocalMinusGain = vocalMinus
       this.convolverNode = convolver
       this.convolverConnected = false
       this.dryGain = dryGain
@@ -238,17 +287,18 @@ class MobileAudioEngine {
     if (!this.ctx || !this.dryGain || !this.wetGain) return
     const clamped = Math.max(0, Math.min(80, this.reverb))
     // Bypass ConvolverNode completely when reverb is off to prevent glitches/CPU drain on low-end devices
-    if (this.lastFilterNode && this.convolverNode) {
+    const reverbSource = this.vocalOutNode ?? this.lastFilterNode
+    if (reverbSource && this.convolverNode) {
       if (clamped > 0 && !this.convolverConnected) {
         try {
-          this.lastFilterNode.connect(this.convolverNode)
+          reverbSource.connect(this.convolverNode)
           this.convolverConnected = true
         } catch {
           // Ignore
         }
       } else if (clamped === 0 && this.convolverConnected) {
         try {
-          this.lastFilterNode.disconnect(this.convolverNode)
+          reverbSource.disconnect(this.convolverNode)
           this.convolverConnected = false
         } catch {
           // Ignore
@@ -355,6 +405,21 @@ class MobileAudioEngine {
     ;(this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false
     this.audio.playbackRate = this.speed
     this.applyReverb()
+  }
+
+  public setVocalRemoval(amount: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
+    this.vocalRemoval = clamped
+    this.ensureDsp()
+    if (!this.ctx || !this.vocalNormalGain || !this.vocalMinusGain) return
+    const now = this.ctx.currentTime
+    try {
+      this.vocalNormalGain.gain.setTargetAtTime(1 - clamped, now, 0.03)
+      this.vocalMinusGain.gain.setTargetAtTime(clamped, now, 0.03)
+    } catch {
+      this.vocalNormalGain.gain.value = 1 - clamped
+      this.vocalMinusGain.gain.value = clamped
+    }
   }
 
   public setEqBand(index: number, gainDb: number): void {

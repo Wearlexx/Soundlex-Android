@@ -72,6 +72,8 @@ function NowPlayingContent(): React.JSX.Element {
   const setEffectParams = useMobileStore((s) => s.setEffectParams)
   const setEqBand = useMobileStore((s) => s.setEqBand)
   const resetEq = useMobileStore((s) => s.resetEq)
+  const vocalRemoval = useMobileStore((s) => s.vocalRemoval)
+  const setVocalRemoval = useMobileStore((s) => s.setVocalRemoval)
   const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
   const playTrack = useMobileStore((s) => s.playTrack)
   const adjustLyricOffset = useMobileStore((s) => s.adjustLyricOffset)
@@ -554,15 +556,28 @@ function NowPlayingContent(): React.JSX.Element {
                               : t.lyrics}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          disabled={lyricsLoading}
-                          onClick={() => void tryNextLyricsVariant()}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-100 disabled:opacity-50"
-                        >
-                          <RefreshCw className={`h-3 w-3 ${lyricsLoading ? 'animate-spin' : ''}`} />
-                          <span>{t.otherLyrics}</span>
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setVocalRemoval(vocalRemoval > 0.1 ? 0 : 1)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              vocalRemoval > 0.1
+                                ? 'border-fuchsia-400/50 bg-fuchsia-500/25 text-fuchsia-100'
+                                : 'border-white/10 bg-white/[0.06] text-zinc-200'
+                            }`}
+                          >
+                            <span>🎤 {vocalRemoval > 0.1 ? 'Минус ВКЛ' : 'Минус'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={lyricsLoading}
+                            onClick={() => void tryNextLyricsVariant()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-100 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${lyricsLoading ? 'animate-spin' : ''}`} />
+                            <span>{t.otherLyrics}</span>
+                          </button>
+                        </div>
                       </div>
 
                       {lyrics?.synced && (lyrics.matched_artist || lyrics.matched_title) && (
