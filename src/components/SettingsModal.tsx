@@ -20,6 +20,37 @@ export function SettingsModal({
   const clearHistory = useMobileStore((s) => s.clearHistory)
   const setCloudStatus = useMobileStore((s) => s.setCloudStatus)
   const [checking, setChecking] = useState(false)
+  const [updState, setUpdState] = useState<{
+    status: 'idle' | 'checking' | 'latest' | 'available' | 'error'
+    version?: string
+    url?: string
+  }>({ status: 'idle' })
+
+  const handleCheckUpdates = async (): Promise<void> => {
+    setUpdState({ status: 'checking' })
+    try {
+      const res = await fetch('https://api.github.com/repos/Wearlexx/Soundlex-Android/releases/latest')
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const data = (await res.json()) as {
+        tag_name?: string
+        html_url?: string
+        assets?: Array<{ name?: string; browser_download_url?: string }>
+      }
+      const tag = String(data.tag_name || '').trim()
+      const apkAsset = (data.assets || []).find((a) => String(a.name || '').endsWith('.apk'))
+      if (tag && tag !== 'v1.0.6-android' && tag !== 'v1.0.6') {
+        setUpdState({
+          status: 'available',
+          version: tag,
+          url: apkAsset?.browser_download_url || data.html_url || 'https://github.com/Wearlexx/Soundlex-Android/releases/latest'
+        })
+      } else {
+        setUpdState({ status: 'latest', version: tag || 'v1.0.6-android' })
+      }
+    } catch {
+      setUpdState({ status: 'error' })
+    }
+  }
 
   const handleCheck = async (): Promise<void> => {
     setChecking(true)
@@ -151,6 +182,58 @@ export function SettingsModal({
                   )}
                   <span>{lang === 'ru' ? 'Проверить соединение' : 'Check connection'}</span>
                 </button>
+              </div>
+
+              {/* Updates */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {lang === 'ru' ? 'Обновления приложения' : 'App updates'}
+                  </span>
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                    v1.0.6
+                  </span>
+                </div>
+                {updState.status === 'latest' && (
+                  <div className="text-[11px] text-emerald-300">
+                    {lang === 'ru' ? 'Установлена актуальная версия' : 'You are up to date'}
+                  </div>
+                )}
+                {updState.status === 'error' && (
+                  <div className="text-[11px] text-rose-300">
+                    {lang === 'ru' ? 'Не удалось проверить обновления' : 'Could not check updates'}
+                  </div>
+                )}
+                {updState.status === 'available' && updState.url ? (
+                  <a
+                    href={updState.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/25 border border-emerald-400/40 py-2 text-xs font-semibold text-emerald-100"
+                  >
+                    <span>
+                      {lang === 'ru'
+                        ? `Скачать ${updState.version || 'новую версию'}`
+                        : `Download ${updState.version || 'update'}`}
+                    </span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={updState.status === 'checking'}
+                    onClick={() => void handleCheckUpdates()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.07] py-2 text-xs font-semibold text-white disabled:opacity-60"
+                  >
+                    {updState.status === 'checking' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {lang === 'ru' ? 'Проверить обновления' : 'Check for updates'}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* History */}
