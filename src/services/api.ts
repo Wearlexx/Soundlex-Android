@@ -136,10 +136,16 @@ export async function resolveStream(
     duration?: number
     is_preview?: boolean
   }
+  if (data.is_preview) {
+    if (!forceRefresh) {
+      return resolveStream(track, true)
+    }
+    throw new Error('Найден только отрывок 30с — полный трек пока недоступен')
+  }
   return {
     url: `${CLOUD_API_BASE}${data.stream_url}`,
     duration: Number(data.duration || 0),
-    isPreview: Boolean(data.is_preview)
+    isPreview: false
   }
 }
 

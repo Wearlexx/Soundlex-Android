@@ -954,7 +954,7 @@ export const useMobileStore = create<MobileState>((set, get) => ({
       if (get().currentTrack?.key !== track.key) return
       set({
         duration: stream.duration > 0 ? stream.duration : track.duration || 0,
-        isPreview: stream.isPreview,
+        isPreview: false,
         isLoadingStream: false
       })
       await mobileAudio.loadAndPlay(stream.url, track)
