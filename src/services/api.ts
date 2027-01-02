@@ -1,6 +1,6 @@
 import type { DiscoverSource, LyricsResult, MixPlaylist, TrackItem } from '../types'
 
-export const CLOUD_API_BASE = 'https://2-26-80-220.sslip.io'
+export const CLOUD_API_BASE = 'https://soundlex.top'
 
 async function fetchWithTimeout(
   url: string,
