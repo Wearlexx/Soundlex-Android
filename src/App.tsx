@@ -988,7 +988,7 @@ export function App(): React.JSX.Element {
                 )}
               </span>
               <span className="truncate font-medium">
-                {authProfile?.display_name || authProfile?.username || t.profileTitle}
+                {authProfile?.display_name || authProfile?.username || (lang === 'ru' ? 'Войти в аккаунт' : 'Sign in')}
               </span>
             </button>
             <button
