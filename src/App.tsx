@@ -17,17 +17,24 @@ import {
   Link2,
   ListMusic,
   Loader2,
+  Maximize2,
+  Mic2,
   Pause,
   Play,
   Plus,
   Radio,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
+  Shuffle,
+  SkipBack,
   SkipForward,
   Sparkles,
   Trash2,
   User,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react'
 import { CLOUD_API_BASE, formatTime } from './services/api'
@@ -242,65 +249,258 @@ const MiniPlayer = memo(function MiniPlayer(): React.JSX.Element | null {
   const isLoadingStream = useMobileStore((s) => s.isLoadingStream)
   const currentTime = useMobileStore((s) => s.currentTime)
   const duration = useMobileStore((s) => s.duration)
+  const favorites = useMobileStore((s) => s.favorites)
+  const effectPreset = useMobileStore((s) => s.effectPreset)
   const setNowPlayingOpen = useMobileStore((s) => s.setNowPlayingOpen)
   const togglePlay = useMobileStore((s) => s.togglePlay)
   const nextTrack = useMobileStore((s) => s.nextTrack)
+  const prevTrack = useMobileStore((s) => s.prevTrack)
+  const seek = useMobileStore((s) => s.seek)
+  const toggleFavorite = useMobileStore((s) => s.toggleFavorite)
+  const setEffectPreset = useMobileStore((s) => s.setEffectPreset)
+
+  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(false)
 
   if (!currentTrack) return null
   const miniPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  const isFav = favorites.some((f) => f.key === currentTrack.key)
+
+  const handleVolumeChange = (next: number): void => {
+    const v = Math.max(0, Math.min(1, next))
+    setVolume(v)
+    setMuted(v === 0)
+    mobileAudio.setVolume(v)
+  }
+
+  const toggleMute = (): void => {
+    if (muted || volume === 0) {
+      const restore = volume > 0 ? volume : 0.8
+      setMuted(false)
+      setVolume(restore)
+      mobileAudio.setVolume(restore)
+    } else {
+      setMuted(true)
+      mobileAudio.setVolume(0)
+    }
+  }
 
   return (
-    <div
-      onClick={() => setNowPlayingOpen(true)}
-      className="fixed right-3 bottom-[74px] left-3 z-30 overflow-hidden rounded-2xl border border-white/12 bg-[#12141e]/94 backdrop-blur-xl shadow-2xl"
-      style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
-    >
-      <div className="flex items-center gap-2.5 p-2">
-        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
-          {currentTrack.cover_url ? (
-            <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">♪</div>
-          )}
+    <>
+      {/* Mobile Floating Pill */}
+      <div
+        onClick={() => setNowPlayingOpen(true)}
+        className="fixed right-3 bottom-[74px] left-3 z-30 overflow-hidden rounded-2xl border border-white/12 bg-[#12141e]/94 backdrop-blur-xl shadow-2xl lg:hidden"
+        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="flex items-center gap-2.5 p-2">
+          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-zinc-800">
+            {currentTrack.cover_url ? (
+              <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">♪</div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
+            <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              void togglePlay()
+            }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
+          >
+            {isLoadingStream ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              void nextTrack(false)
+            }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
+          >
+            <SkipForward className="h-4 w-4 fill-current" />
+          </button>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-bold text-white">{currentTrack.title}</div>
-          <div className="truncate text-[10.5px] text-zinc-400">{currentTrack.artist}</div>
+        <div className="h-[2px] w-full bg-white/10">
+          <div
+            className="h-full bg-gradient-to-r from-violet-400 to-emerald-400"
+            style={{ width: `${miniPct}%` }}
+          />
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            void togglePlay()
-          }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
-        >
-          {isLoadingStream ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : isPlaying ? (
-            <Pause className="h-4 w-4 fill-current" />
-          ) : (
-            <Play className="ml-0.5 h-4 w-4 fill-current" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            void nextTrack(false)
-          }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-        >
-          <SkipForward className="h-4 w-4 fill-current" />
-        </button>
       </div>
-      <div className="h-[2px] w-full bg-white/10">
-        <div
-          className="h-full bg-gradient-to-r from-violet-400 to-emerald-400"
-          style={{ width: `${miniPct}%` }}
-        />
+
+      {/* Desktop Full-Width Studio Dock */}
+      <div className="fixed right-0 bottom-0 left-0 z-30 hidden h-[82px] items-center justify-between gap-6 border-t border-white/[0.08] bg-[#07080d]/92 px-6 backdrop-blur-2xl lg:flex">
+        {/* Left: Track info */}
+        <div className="flex w-[30%] min-w-0 items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            className="group relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-zinc-900"
+          >
+            {currentTrack.cover_url ? (
+              <img src={currentTrack.cover_url} alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-zinc-400">
+                <Disc3 className="h-5 w-5" />
+              </div>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="truncate text-[13px] font-semibold text-white hover:underline">
+              {currentTrack.title}
+            </div>
+            <div className="truncate text-[11.5px] text-zinc-400">{currentTrack.artist}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleFavorite(currentTrack)}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/10 ${
+              isFav ? 'text-rose-400' : 'text-zinc-400 hover:text-white'
+            }`}
+            aria-label="Favorite"
+          >
+            <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+          </button>
+        </div>
+
+        {/* Center: Controls & Seek */}
+        <div className="flex w-[40%] max-w-xl flex-col items-center gap-1.5">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => void prevTrack()}
+              className="text-zinc-300 transition-colors hover:text-white"
+              aria-label="Previous"
+            >
+              <SkipBack className="h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void togglePlay()}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105 active:scale-95"
+              aria-label="Play or Pause"
+            >
+              {isLoadingStream ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4 fill-current" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void nextTrack(false)}
+              className="text-zinc-300 transition-colors hover:text-white"
+              aria-label="Next"
+            >
+              <SkipForward className="h-4 w-4 fill-current" />
+            </button>
+          </div>
+          <div className="flex w-full items-center gap-2.5">
+            <span className="w-9 text-right font-mono text-[10.5px] text-zinc-500">
+              {formatTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={duration > 0 ? duration : 1}
+              step={0.1}
+              value={Math.min(currentTime, duration > 0 ? duration : 1)}
+              onChange={(e) => seek(Number(e.target.value))}
+              className="sx-slider flex-1 cursor-pointer"
+            />
+            <span className="w-9 font-mono text-[10.5px] text-zinc-500">
+              {formatTime(duration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Sound modes, Lyrics, Volume, Expand */}
+        <div className="flex w-[30%] items-center justify-end gap-3">
+          <div className="hidden items-center rounded-full border border-white/[0.08] bg-white/[0.03] p-0.5 xl:flex">
+            {(
+              [
+                ['normal', 'Normal'],
+                ['slowed', 'Slowed'],
+                ['nightcore', 'Nightcore']
+              ] as const
+            ).map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setEffectPreset(preset)}
+                className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+                  effectPreset === preset
+                    ? 'bg-white text-black'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            title="Текст и эффекты (L)"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Mic2 className="h-4 w-4" />
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="text-zinc-400 transition-colors hover:text-white"
+              aria-label="Mute"
+            >
+              {muted || volume === 0 ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={muted ? 0 : volume}
+              onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              className="sx-slider w-20 cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            title="Развернуть плеер"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   )
 })
 
@@ -364,9 +564,89 @@ export function App(): React.JSX.Element {
   const clearError = useMobileStore((s) => s.clearError)
 
   const [reorderingPlaylist, setReorderingPlaylist] = useState(false)
+  const [mixSearch, setMixSearch] = useState('')
+  const [mixReversed, setMixReversed] = useState(false)
   useEffect(() => {
     setReorderingPlaylist(false)
+    setMixSearch('')
+    setMixReversed(false)
   }, [openMix?.id])
+
+  const currentTrackCover = useMobileStore((s) => s.currentTrack?.cover_url ?? null)
+
+  // Global desktop keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return
+      }
+      const store = useMobileStore.getState()
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        store.setOpenMix(null)
+        store.setTab('search')
+        return
+      }
+      if (e.key === '/') {
+        e.preventDefault()
+        store.setOpenMix(null)
+        store.setTab('search')
+        return
+      }
+      if (e.code === 'Space') {
+        if (store.currentTrack) {
+          e.preventDefault()
+          void store.togglePlay()
+        }
+        return
+      }
+      if (e.code === 'ArrowRight' && store.currentTrack) {
+        e.preventDefault()
+        if (e.shiftKey) void store.nextTrack(false)
+        else store.seek(Math.min(store.duration || 0, store.currentTime + 5))
+        return
+      }
+      if (e.code === 'ArrowLeft' && store.currentTrack) {
+        e.preventDefault()
+        if (e.shiftKey) void store.prevTrack()
+        else store.seek(Math.max(0, store.currentTime - 5))
+        return
+      }
+      if (e.code === 'KeyL' && store.currentTrack) {
+        store.setNowPlayingOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const displayedMixTracks = useMemo(() => {
+    if (!openMix) return []
+    const needle = mixSearch.trim().toLowerCase()
+    const base = needle
+      ? openMix.tracks.filter(
+          (tr) =>
+            (tr.title || '').toLowerCase().includes(needle) ||
+            (tr.artist || '').toLowerCase().includes(needle) ||
+            (tr.album || '').toLowerCase().includes(needle)
+        )
+      : openMix.tracks.slice()
+    return mixReversed ? base.reverse() : base
+  }, [openMix, mixSearch, mixReversed])
+
+  const shuffleAndPlay = (items: TrackItem[]): void => {
+    if (items.length === 0) return
+    const copy = items.slice()
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const tmp = copy[i]
+      copy[i] = copy[j]
+      copy[j] = tmp
+    }
+    void playTrack(copy[0], copy)
+  }
   const [homeFeedTab, setHomeFeedTab] = useState<'recs' | 'charts'>('recs')
   const [libMode, setLibMode] = useState<'pc' | 'fav' | 'playlists' | 'offline' | 'hist' | 'import'>('pc')
   const [librarySearch, setLibrarySearch] = useState('')
@@ -583,10 +863,162 @@ export function App(): React.JSX.Element {
   return (
     <div
       data-lite={liteMode ? 'true' : undefined}
-      className="flex h-full flex-col bg-[#08090f] text-white"
+      className="relative flex h-full overflow-hidden bg-[#050508] text-white"
     >
-      {/* Top Status Bar with RU/EN Language Switcher */}
-      <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2">
+      {/* Dynamic Ambient Cover Backdrop */}
+      {currentTrackCover && !liteMode && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <img
+            src={currentTrackCover}
+            alt=""
+            className="h-full w-full scale-110 object-cover opacity-[0.14] blur-[90px] transition-opacity duration-700"
+          />
+          <div className="absolute inset-0 bg-[#050508]/75" />
+        </div>
+      )}
+
+      {/* Desktop Left Sidebar */}
+      <aside className="relative z-10 hidden w-64 shrink-0 flex-col border-r border-white/[0.07] bg-[#07080d]/82 px-3 py-4 backdrop-blur-xl lg:flex lg:pb-24">
+        <a href="/" className="mb-5 flex items-center gap-2.5 px-2 text-white no-underline">
+          <img
+            src={`${import.meta.env.BASE_URL}icon.png`}
+            alt="Soundlex"
+            className="h-8 w-8 rounded-xl border border-white/10"
+          />
+          <div className="min-w-0">
+            <div className="font-display text-base leading-tight font-bold">Soundlex</div>
+            <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  cloudOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-zinc-600'
+                }`}
+              />
+              <span className="truncate">
+                {cloudOnline ? `Cloud DE • ${cloudLatencyMs ?? '—'} ms` : t.connectingCloud}
+              </span>
+            </div>
+          </div>
+        </a>
+
+        <nav className="space-y-1">
+          {(
+            [
+              ['home', t.tabHome, Home],
+              ['search', t.tabSearch, Search],
+              ['library', t.tabLibrary, Library],
+              ['room', t.tabRoom, Radio]
+            ] as Array<[MobileTab, string, typeof Home]>
+          ).map(([id, label, Icon]) => {
+            const active = tab === id && !openMix
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setOpenMix(null)
+                  setTab(id)
+                }}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                  active
+                    ? 'bg-white/[0.09] text-white'
+                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? 'text-violet-300' : ''}`} />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="mt-6 flex min-h-0 flex-1 flex-col">
+          <div className="mb-2 px-3 font-mono text-[10px] font-medium tracking-widest text-zinc-500 uppercase">
+            {t.playlistsTab}
+          </div>
+          <div className="sx-scroll flex-1 space-y-0.5 overflow-y-auto pr-1">
+            {playlists.map((pl) => {
+              const isOpen = openMix?.id === pl.id
+              return (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() =>
+                    setOpenMix({
+                      id: pl.id,
+                      title: pl.name,
+                      subtitle: `${pl.tracks.length} ${t.tracksShort}`,
+                      tag: t.playlistsTab,
+                      covers: pl.tracks.map((tr) => tr.cover_url || '').filter(Boolean).slice(0, 4),
+                      track_count: pl.tracks.length,
+                      total_duration: pl.tracks.reduce((sum, tr) => sum + (tr.duration || 0), 0),
+                      tracks: pl.tracks
+                    })
+                  }
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors ${
+                    isOpen
+                      ? 'bg-violet-500/18 text-white'
+                      : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
+                  }`}
+                >
+                  <span className="truncate">{pl.name}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                    {pl.tracks.length}
+                  </span>
+                </button>
+              )
+            })}
+            {playlists.length === 0 && (
+              <div className="px-3 py-2 text-[11px] text-zinc-600">{t.emptyPlaylists}</div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-3 space-y-1.5 border-t border-white/[0.07] pt-3">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 py-2 text-left text-xs text-zinc-200 transition-colors hover:bg-white/[0.08]"
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-violet-500/40 to-emerald-500/30">
+                {authProfile?.avatar_url ? (
+                  <img src={authProfile.avatar_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <User className="h-3.5 w-3.5" />
+                )}
+              </span>
+              <span className="truncate font-medium">
+                {authProfile?.display_name || authProfile?.username || t.profileTitle}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Settings"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between px-2 text-[10.5px] text-zinc-500">
+            <a href="/" className="hover:text-zinc-200">
+              Скачать ПК / APK ↗
+            </a>
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')}
+              className="font-mono uppercase hover:text-white"
+            >
+              {lang === 'ru' ? 'RU' : 'EN'}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Shell */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+      {/* Top Status Bar with RU/EN Language Switcher (mobile only) */}
+      <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2 lg:hidden">
         <div className="flex items-center gap-2.5">
           <img src={`${import.meta.env.BASE_URL}icon.png`} alt="Soundlex" className="h-8 w-8 rounded-xl shadow-lg" />
           <div>
@@ -644,8 +1076,9 @@ export function App(): React.JSX.Element {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className="no-scrollbar flex-1 overflow-y-auto px-4 pb-40"
+        className="sx-scroll no-scrollbar flex-1 overflow-y-auto px-4 pb-40 lg:px-8 lg:pt-6 lg:pb-28"
       >
+        <div className="mx-auto w-full max-w-6xl">
         {tab === 'home' && !openMix && (
           <div
             ref={pullBoxRef}
@@ -721,24 +1154,89 @@ export function App(): React.JSX.Element {
                   </div>
                   <h1 className="mt-1 text-xl font-bold">{openMix.title}</h1>
                   <p className="mt-0.5 text-xs text-zinc-300">{openMix.subtitle}</p>
-                  <button
-                    type="button"
-                    onClick={() => openMix.tracks[0] && void playTrack(openMix.tracks[0], openMix.tracks)}
-                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-black"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>{t.playMix}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        displayedMixTracks[0] && void playTrack(displayedMixTracks[0], displayedMixTracks)
+                      }
+                      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-bold text-black transition-transform hover:scale-[1.03]"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>{t.playMix}</span>
+                    </button>
+                    {displayedMixTracks.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => shuffleAndPlay(displayedMixTracks)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.14]"
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
+                        <span>Смешать</span>
+                      </button>
+                    )}
+                    {openMix.tracks.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setMixReversed((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                          mixReversed
+                            ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
+                            : 'border-white/12 bg-white/[0.06] text-zinc-200 hover:bg-white/[0.12]'
+                        }`}
+                      >
+                        <ArrowUpDown className="h-3.5 w-3.5" />
+                        <span>Перевернуть</span>
+                      </button>
+                    )}
+                    {mixReversed && (
+                      <button
+                        type="button"
+                        onClick={() => setMixReversed(false)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/[0.12]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Изначальный порядок</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
+                {openMix.tracks.length > 3 && (
+                  <div className="flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2">
+                    <Search className="h-4 w-4 shrink-0 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={mixSearch}
+                      onChange={(e) => setMixSearch(e.target.value)}
+                      placeholder="Поиск в плейлисте..."
+                      className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-zinc-500 outline-none"
+                    />
+                    {mixSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setMixSearch('')}
+                        className="text-zinc-400 hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
-                  {openMix.tracks.map((tr, idx) => (
+                  {displayedMixTracks.map((tr, idx) => (
                     <TrackRow
                       key={tr.key}
                       track={tr}
-                      list={openMix.tracks}
+                      list={displayedMixTracks}
                       rank={idx + 1}
-                      reorderMode={reorderingPlaylist && openMix.id.startsWith('pl-')}
+                      reorderMode={
+                        reorderingPlaylist &&
+                        openMix.id.startsWith('pl-') &&
+                        !mixReversed &&
+                        !mixSearch.trim()
+                      }
                       moveUpDisabled={idx === 0}
                       moveDownDisabled={idx === openMix.tracks.length - 1}
                       onMoveUp={() => reorderPlaylistTrack(openMix.id, idx, idx - 1)}
@@ -751,7 +1249,7 @@ export function App(): React.JSX.Element {
                       }
                     />
                   ))}
-                  {openMix.tracks.length === 0 && (
+                  {displayedMixTracks.length === 0 && (
                     <div className="py-10 text-center text-xs text-zinc-500">{t.emptyPlaylistTracks}</div>
                   )}
                 </div>
@@ -869,7 +1367,7 @@ export function App(): React.JSX.Element {
                           <Loader2 className="h-5 w-5 animate-spin text-violet-300" />
                         </div>
                       ) : (
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
                           {mixes.map((pl) => {
                             const refreshing = Boolean(refreshingMixIds[pl.id])
                             const covers = (pl.covers || []).filter(Boolean)
@@ -1462,13 +1960,15 @@ export function App(): React.JSX.Element {
             )}
           </motion.div>
         </AnimatePresence>
+        </div>
       </main>
+      </div>
 
-      {/* Floating Mini-Player (isolated component prevents 4x/sec full-app re-renders) */}
+      {/* Floating Mini-Player (mobile pill) & Studio Dock (desktop) */}
       <MiniPlayer />
 
-      {/* Bottom 4-Tab Navigation */}
-      <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-20 grid grid-cols-4 border-t border-white/[0.08] bg-[#0a0b12]/94 pt-2 backdrop-blur-xl">
+      {/* Bottom 4-Tab Navigation (mobile only) */}
+      <nav className="safe-bottom fixed right-0 bottom-0 left-0 z-20 grid grid-cols-4 border-t border-white/[0.08] bg-[#0a0b12]/94 pt-2 backdrop-blur-xl lg:hidden">
         {(
           [
             ['home', t.tabHome, Home],

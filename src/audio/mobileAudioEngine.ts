@@ -487,6 +487,19 @@ class MobileAudioEngine {
     return this.speed
   }
 
+  public setVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume))
+    try {
+      this.audio.volume = clamped
+    } catch {
+      // Ignore on restricted platforms
+    }
+  }
+
+  public getVolume(): number {
+    return this.audio.volume
+  }
+
   public minimizeApp(): void {
     if (Capacitor.isNativePlatform()) {
       void MediaNotification.minimizeApp().catch(() => {})
